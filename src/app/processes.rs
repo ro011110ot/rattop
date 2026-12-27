@@ -18,11 +18,13 @@ pub enum SortKey {
     Name,
     User,
     Nice,
+    Io,
+    Gpu,
     Command,
 }
 
 impl SortKey {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Cpu,
         Self::Memory,
         Self::Time,
@@ -30,6 +32,8 @@ impl SortKey {
         Self::Name,
         Self::User,
         Self::Nice,
+        Self::Io,
+        Self::Gpu,
         Self::Command,
     ];
 
@@ -42,6 +46,8 @@ impl SortKey {
             Self::Name => "name",
             Self::User => "user",
             Self::Nice => "nice",
+            Self::Io => "io",
+            Self::Gpu => "gpu",
             Self::Command => "command",
         }
     }
@@ -56,23 +62,30 @@ impl SortKey {
 
     /// Large numbers are interesting, names are read from A to Z.
     pub fn is_descending(self) -> bool {
-        matches!(self, Self::Cpu | Self::Memory | Self::Time)
+        matches!(
+            self,
+            Self::Cpu | Self::Memory | Self::Time | Self::Io | Self::Gpu
+        )
     }
 
     fn compare(self, a: &Process, b: &Process) -> Ordering {
-        let cpu = |process: &Process| process.cpu.unwrap_or(-1.0);
+        // Missing values come after a real 0.
+        let number =
+            |a: Option<f64>, b: Option<f64>| a.unwrap_or(-1.0).total_cmp(&b.unwrap_or(-1.0));
         let text = |a: &str, b: &str| {
             let lower = |text: &str| text.to_lowercase();
             lower(a).cmp(&lower(b))
         };
         match self {
-            Self::Cpu => cpu(a).total_cmp(&cpu(b)),
+            Self::Cpu => number(a.cpu, b.cpu),
             Self::Memory => a.memory.cmp(&b.memory),
             Self::Time => a.cpu_time.total_cmp(&b.cpu_time),
             Self::Pid => a.id.cmp(&b.id),
             Self::Name => text(&a.name, &b.name),
             Self::User => a.user.cmp(&b.user),
             Self::Nice => a.nice.cmp(&b.nice),
+            Self::Io => number(a.io, b.io),
+            Self::Gpu => number(a.gpu, b.gpu),
             Self::Command => text(&a.command, &b.command),
         }
     }
@@ -458,6 +471,8 @@ pub mod tests {
             cpu_time: 1.0,
             age: None,
             memory: 1000 + pid as u64,
+            io: None,
+            gpu: None,
         }
     }
 

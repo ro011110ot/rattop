@@ -13,7 +13,7 @@ use crate::theme::Metric;
 const DETAILS_WIDTH: u16 = 100;
 const DETAILS_GRAPH: u16 = 4;
 
-const HELP: [(&str, &str); 38] = [
+const HELP: [(&str, &str); 40] = [
     ("Up Down  j k", "select a process"),
     ("PgUp PgDn  Ctrl-U Ctrl-D", "one page"),
     ("Home End  g G", "first, last"),
@@ -50,6 +50,8 @@ const HELP: [(&str, &str); 38] = [
     ("", "  the config or the highest rate"),
     ("GPU", "without cap_perfmon only your own"),
     ("", "  processes (setcap cap_perfmon+ep)"),
+    ("DISK/s", "n/a: belongs to another user"),
+    ("GPU%", "empty: no known use of the GPU"),
     ("Watts", "CPU packages; needs cap_perfmon"),
     ("Battery", "+ charging, - discharging"),
 ];

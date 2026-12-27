@@ -178,6 +178,8 @@ fn processes() -> Vec<Process> {
                 cpu_time: cpu * 97.0,
                 age: Some(cpu * 5000.0),
                 memory: mib << 20,
+                io: (user == "alice").then_some(cpu * 40_000.0),
+                gpu: None,
             }
         };
     list.into_iter().map(process).collect()
@@ -202,6 +204,23 @@ fn gpu() -> Gpu {
         temperature: None,
         watts: None,
         memory: None,
+        processes: vec![
+            (
+                ProcessId {
+                    pid: 4180,
+                    start_time: 7,
+                },
+                43.0,
+            ),
+            // Has ended, and its PID belongs to somebody else now.
+            (
+                ProcessId {
+                    pid: 1,
+                    start_time: 3,
+                },
+                9.0,
+            ),
+        ],
         hint: Some("all processes: sudo setcap"),
     }
 }
@@ -275,6 +294,15 @@ fn text(app: &mut App, width: u16, height: u16, now: Instant) -> String {
     render(app, width, height, Depth::TrueColor, now)
         .backend()
         .to_string()
+}
+
+#[test]
+fn gpu_usage_reaches_the_right_process() {
+    let now = Instant::now();
+    let app = app(now);
+    let used = app.snapshot.processes.get().unwrap().iter();
+    let used: Vec<_> = used.filter_map(|p| Some((p.id.pid, p.gpu?))).collect();
+    assert_eq!(used, [(4180, 43.0)]);
 }
 
 #[test]

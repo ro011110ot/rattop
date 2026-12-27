@@ -6,10 +6,7 @@ use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use procfs::FromRead;
-use procfs::process::Stat;
-
-use super::process::clean;
+use super::process::{clean, read_id};
 use super::rate::{Now, RateClock, per_second};
 use super::{Pace, list, read_text};
 use crate::model::{ProcessDetails, ProcessId};
@@ -75,16 +72,11 @@ pub fn watch(proc: &Path, pace: &Pace, watched: &Watched, send: impl Fn(ProcessD
         let path = proc.join(id.pid.to_string());
         let details = reader.read(&path, id, clock.tick(Now::read()));
         // Checked last, so that nothing can come from a new process with the same PID.
-        if start_time(&path) == Some(id.start_time) && !send(details) {
+        if read_id(&path) == Some(id) && !send(details) {
             return;
         }
         watched.wait_for_change(id, start, pace);
     }
-}
-
-fn start_time(path: &Path) -> Option<u64> {
-    let stat = fs::read(path.join("stat")).ok()?;
-    Some(Stat::from_read(&*stat).ok()?.starttime)
 }
 
 #[derive(Default)]
@@ -219,7 +211,7 @@ mod tests {
         // The tests run in a process that certainly exists.
         let proc = Path::new("/proc");
         let pid = std::process::id() as i32;
-        let start_time = start_time(&proc.join(pid.to_string())).unwrap();
+        let start_time = read_id(&proc.join(pid.to_string())).unwrap().start_time;
         let watched = Watched::default();
         watched.set(Some(ProcessId { pid, start_time }));
         let (sender, receiver) = std::sync::mpsc::channel();

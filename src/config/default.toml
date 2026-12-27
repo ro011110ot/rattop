@@ -25,7 +25,7 @@ preset = "all"
 # Start with the process tree.
 tree = false
 
-# cpu, memory, time, pid, name, user, nice or command.
+# cpu, memory, time, pid, name, user, nice, io (disk), gpu or command.
 sort = "cpu"
 
 # Temperature in °C that counts as 100 %. Without it, the limit of the sensor is used.

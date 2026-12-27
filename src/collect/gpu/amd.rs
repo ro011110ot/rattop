@@ -3,20 +3,27 @@
 use std::path::PathBuf;
 
 use super::super::sensors::celsius;
-use super::super::{list, read_number};
+use super::super::{Roots, list, read_number};
+use super::clients::Clients;
 use super::{Card, GpuBackend};
 use crate::model::{Gpu, GpuSource, Temperature};
 
 pub struct Amd {
     card: Card,
     hwmon: Option<PathBuf>,
+    clients: Clients,
 }
 
 impl Amd {
-    pub fn new(card: Card) -> Self {
+    pub fn new(roots: &Roots, card: Card) -> Self {
         let base = card.path.join("device/hwmon");
         let hwmon = list(&base).first().map(|name| base.join(name));
-        Self { card, hwmon }
+        let clients = Clients::new(&roots.proc, &card.address);
+        Self {
+            card,
+            hwmon,
+            clients,
+        }
     }
 
     fn sensor(&self, file: &str) -> Option<u64> {
@@ -25,7 +32,8 @@ impl Amd {
 }
 
 impl GpuBackend for Amd {
-    fn sample(&mut self, _seconds: Option<f64>) -> Vec<Gpu> {
+    fn sample(&mut self, seconds: Option<f64>) -> Vec<Gpu> {
+        let processes = self.clients.sample(seconds).processes;
         let device = self.card.path.join("device");
         let number = |file: &str| read_number::<u64>(device.join(file));
         let hwmon = self.hwmon.as_deref();
@@ -50,6 +58,7 @@ impl GpuBackend for Amd {
             temperature,
             watts: microwatts.map(|value| value as f64 / 1e6),
             memory: number("mem_info_vram_used").zip(number("mem_info_vram_total")),
+            processes,
             hint: None,
         }]
     }
@@ -75,7 +84,7 @@ mod tests {
             address: String::new(),
             name: "AMD test".into(),
         };
-        let gpu = Amd::new(card).sample(None).remove(0);
+        let gpu = Amd::new(&tree.roots(), card).sample(None).remove(0);
         assert_eq!((gpu.usage, gpu.mhz), (Some(37.0), Some(1500)));
         assert_eq!(gpu.temperature.unwrap().celsius, 61.0);
         assert_eq!((gpu.watts, gpu.memory), (None, None));

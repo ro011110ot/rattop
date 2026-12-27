@@ -96,6 +96,32 @@ pub struct Snapshot {
     pub processes: Sample<Vec<Process>>,
 }
 
+impl Snapshot {
+    /// Takes over a new process list and adds what the GPU collector knows about it.
+    pub fn set_processes(&mut self, mut processes: Sample<Vec<Process>>) {
+        let gpus = self.gpus.get().map_or(&[][..], Vec::as_slice);
+        let mut usage: HashMap<ProcessId, f64> = HashMap::new();
+        for (id, percent) in gpus.iter().flat_map(|gpu| &gpu.processes) {
+            let highest = usage.entry(*id).or_default();
+            *highest = highest.max(*percent);
+        }
+        if let Sample::Ready { data, .. } = &mut processes
+            && let Some(list) = Arc::get_mut(data)
+        {
+            for process in list {
+                process.gpu = usage.get(&process.id).copied();
+            }
+        }
+        self.processes = processes;
+    }
+
+    /// Whether any graphics card tells which process uses it.
+    pub fn has_gpu_processes(&self) -> bool {
+        let gpus = self.gpus.get().map_or(&[][..], Vec::as_slice);
+        gpus.iter().any(|gpu| !gpu.processes.is_empty())
+    }
+}
+
 impl Default for Snapshot {
     fn default() -> Self {
         Self {
@@ -361,6 +387,8 @@ pub struct Gpu {
     pub watts: Option<f64>,
     /// Dedicated memory, used and total. Integrated GPUs have none.
     pub memory: Option<(u64, u64)>,
+    /// Usage per process, as far as it can be read.
+    pub processes: Vec<(ProcessId, f64)>,
     pub hint: Option<&'static str>,
 }
 
@@ -394,6 +422,10 @@ pub struct Process {
     /// Seconds since it was started.
     pub age: Option<f64>,
     pub memory: u64,
+    /// Bytes per second from and to disks. `None` without the rights to read it.
+    pub io: Option<f64>,
+    /// Percent of the busiest GPU engine. `None` if the process is not known to use one.
+    pub gpu: Option<f64>,
 }
 
 /// Values of a single process that are read only on demand. Bytes and bytes per second.

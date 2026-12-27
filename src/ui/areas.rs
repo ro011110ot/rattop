@@ -21,6 +21,8 @@ pub struct Areas {
     pub bare: bool,
     /// The GPU is a line in the network panel.
     pub gpu_line: bool,
+    sort: SortKey,
+    has_gpu_processes: bool,
 }
 
 /// What is below the mouse pointer.
@@ -62,6 +64,8 @@ impl Areas {
         let mut areas = Self {
             header: line(area.y),
             footer: line(area.bottom().saturating_sub(1).max(area.y + 1)),
+            sort: app.processes.sort,
+            has_gpu_processes: app.snapshot.has_gpu_processes(),
             ..Self::default()
         };
         if area.width < 40 || area.height < 10 {
@@ -219,7 +223,11 @@ impl Areas {
     }
 
     pub fn columns(&self) -> Vec<Column> {
-        processes::columns(usize::from(self.process_inner().width))
+        processes::columns(
+            usize::from(self.process_inner().width),
+            self.sort,
+            self.has_gpu_processes,
+        )
     }
 
     pub fn hit(&self, x: u16, y: u16) -> Option<Hit> {

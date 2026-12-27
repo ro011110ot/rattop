@@ -8,7 +8,7 @@ use super::{info_within, window};
 use crate::app::SortKey;
 use crate::model::{Panel, Process};
 use crate::theme::Metric;
-use crate::ui::format::{duration, fit, optional, size};
+use crate::ui::format::{MISSING, bytes, duration, fit, optional, size};
 use crate::ui::widgets::frame;
 use crate::ui::{Areas, View};
 
@@ -31,35 +31,65 @@ const fn column(key: SortKey, width: usize, title: &'static str, right: bool) ->
 
 const NAME: usize = 15;
 
-/// Columns for a width, separated by one space. The last one takes what is left.
-pub fn columns(width: usize) -> Vec<Column> {
-    let mut columns = vec![
+/// Space for the command line, below which columns of little importance are left out.
+const COMMAND: usize = 20;
+
+/// Columns for a width, separated by one space. The last one takes what is left. The
+/// column that sorts the list is always there if it fits.
+pub fn columns(width: usize, sort: SortKey, has_gpu: bool) -> Vec<Column> {
+    let user = if width >= 100 { 12 } else { 8 };
+    // In the order on the screen.
+    let all = [
         column(SortKey::Pid, 7, "PID", true),
         column(SortKey::Name, NAME, "NAME", false),
+        column(SortKey::User, user, "USER", false),
         column(SortKey::Cpu, 6, "CPU%", true),
         column(SortKey::Memory, 5, "MEM", true),
+        column(SortKey::Io, 6, "DISK/s", true),
+        column(SortKey::Gpu, 5, "GPU%", true),
+        column(SortKey::Nice, 3, "NI", true),
+        column(SortKey::Time, 8, "TIME", true),
     ];
-    let used = |columns: &[Column]| columns.iter().map(|c| c.width + 1).sum::<usize>();
-    // Most important first, with its position in the finished table.
-    let user = if width >= 100 { 12 } else { 8 };
-    let optional = [
-        (2, column(SortKey::User, user, "USER", false)),
-        (5, column(SortKey::Time, 8, "TIME", true)),
-        (5, column(SortKey::Nice, 3, "NI", true)),
+    let mut keys = vec![SortKey::Pid, SortKey::Name, SortKey::Cpu, SortKey::Memory];
+    let used = |keys: &[SortKey]| {
+        let shown = all.iter().filter(|column| keys.contains(&column.key));
+        shown.map(|column| column.width + 1).sum::<usize>()
+    };
+    // Most important first, with the space that must be left.
+    let mut optional = vec![
+        (SortKey::User, 0),
+        (SortKey::Time, 0),
+        (SortKey::Nice, 0),
+        (SortKey::Io, COMMAND),
     ];
-    for (position, column) in optional {
-        if used(&columns) + column.width <= width && position <= columns.len() {
-            columns.insert(position, column);
-        }
+    if has_gpu {
+        optional.push((SortKey::Gpu, COMMAND));
     }
-    let rest = width.saturating_sub(used(&columns));
+    if all.iter().any(|column| column.key == sort) {
+        optional.insert(0, (sort, 0));
+    }
+    for (key, reserve) in optional {
+        let own = all.iter().find(|column| column.key == key);
+        let own = own.map_or(0, |column| column.width);
+        if keys.contains(&key) {
+            continue;
+        }
+        // A less important column does not take the place of a more important one.
+        if used(&keys) + own + reserve > width {
+            break;
+        }
+        keys.push(key);
+    }
+    let used = used(&keys);
+    let mut columns: Vec<Column> = all.into_iter().filter(|c| keys.contains(&c.key)).collect();
+    let rest = width.saturating_sub(used);
     if rest >= 12 {
         // A long command line needs little of a very wide table.
         let name = if rest > 60 { 15 } else { 0 };
         columns[1].width += name;
         columns.push(column(SortKey::Command, rest - name, "COMMAND", false));
     } else {
-        columns[1].width = (NAME + rest + 1).min(width.saturating_sub(used(&columns) - NAME - 1));
+        columns[1].width = (NAME + rest + 1).min(width.saturating_sub(used - NAME - 1));
     }
     columns
 }
@@ -159,6 +189,17 @@ fn line(view: &View, columns: &[Column], process: &Process, prefix: &str) -> Lin
                 });
                 (size(process.memory), theme.percent(Metric::Memory, share))
             }
+            SortKey::Io => match process.io {
+                Some(rate) => (bytes(rate), Style::new()),
+                None => (MISSING.to_owned(), theme.dim),
+            },
+            SortKey::Gpu => {
+                let style = theme.percent(Metric::Gpu, process.gpu.unwrap_or(0.0));
+                (
+                    process.gpu.map_or(String::new(), |gpu| format!("{gpu:.0}")),
+                    style,
+                )
+            }
             SortKey::Nice => (process.nice.to_string(), theme.dim),
             SortKey::Time => (duration(process.cpu_time), Style::new()),
             SortKey::Command => (command(process), theme.dim),
@@ -185,19 +226,28 @@ mod tests {
     #[test]
     fn columns_never_exceed_the_width() {
         for width in 40..400 {
-            let columns = columns(width);
-            let used: usize = columns.iter().map(|c| c.width + 1).sum::<usize>() - 1;
-            assert!(used <= width, "{used} of {width}");
+            for sort in SortKey::ALL {
+                let columns = columns(width, sort, true);
+                let used: usize = columns.iter().map(|c| c.width + 1).sum::<usize>() - 1;
+                assert!(used <= width, "{used} of {width}");
+            }
         }
     }
 
     #[test]
     fn important_columns_come_first() {
-        let keys = |width| columns(width).iter().map(|c| c.key).collect::<Vec<_>>();
         use SortKey::*;
-        assert_eq!(keys(44), [Pid, Name, Cpu, Memory]);
-        assert_eq!(keys(46), [Pid, Name, User, Cpu, Memory]);
-        let all = [Pid, Name, User, Cpu, Memory, Nice, Time, Command];
-        assert_eq!(keys(75), all);
+        let keys = |width, sort, gpu| {
+            let columns = columns(width, sort, gpu);
+            columns.iter().map(|c| c.key).collect::<Vec<_>>()
+        };
+        assert_eq!(keys(44, Cpu, true), [Pid, Name, Cpu, Memory]);
+        assert_eq!(keys(46, Cpu, true), [Pid, Name, User, Cpu, Memory]);
+        let normal = [Pid, Name, User, Cpu, Memory, Nice, Time, Command];
+        assert_eq!(keys(75, Cpu, true), normal);
+        assert_eq!(keys(46, Io, true), [Pid, Name, Cpu, Memory, Io]);
+        let all = [Pid, Name, User, Cpu, Memory, Io, Gpu, Nice, Time, Command];
+        assert_eq!(keys(150, Cpu, true), all);
+        assert!(!keys(150, Cpu, false).contains(&Gpu));
     }
 }

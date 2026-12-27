@@ -263,7 +263,7 @@ impl App {
                 history.push(snapshot);
             }
             Update::Processes(processes) => {
-                snapshot.processes = processes;
+                snapshot.set_processes(processes);
                 if !paused {
                     self.refresh_processes();
                     self.refresh_details();

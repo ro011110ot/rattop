@@ -10,7 +10,7 @@ use procfs::FromRead;
 use procfs::process::Stat;
 
 use super::cpu::uptime;
-use super::rate::{Now, RateClock, delta};
+use super::rate::{Now, RateClock, delta, per_second};
 use super::{Collector, Roots, Update, read_text};
 use crate::model::{Process, ProcessId, Sample};
 
@@ -23,6 +23,8 @@ const REFRESH_ROUNDS: u32 = 16;
 
 struct Known {
     ticks: u64,
+    /// Bytes read and written. `None` if we may not know.
+    io: Option<u64>,
     name: Arc<str>,
     command: Arc<str>,
     user: Arc<str>,
@@ -106,11 +108,19 @@ impl ProcessCollector {
             Some(used / seconds * 100.0)
         });
         let refresh = self.round.wrapping_add(stat.pid.unsigned_abs()) % REFRESH_ROUNDS == 0;
+        let io_before = old.as_ref().and_then(|old| old.io);
+        // Most files belong to other users, so they are tried only now and then.
+        let io = if old.is_none() || refresh || io_before.is_some() {
+            self.io_total(path)
+        } else {
+            None
+        };
         let known = match old {
             // After exec() the process has a new name and a new command line.
-            Some(old) if *old.name == *name && !refresh => Known { ticks, ..old },
+            Some(old) if *old.name == *name && !refresh => Known { ticks, io, ..old },
             _ => Known {
                 ticks,
+                io,
                 name: name.into(),
                 command: command_line(path).into(),
                 user: self.users.name(fs::metadata(path).ok()?.uid()),
@@ -128,8 +138,25 @@ impl ProcessCollector {
             cpu_time: ticks as f64 / self.ticks_per_second,
             age: None,
             memory: stat.rss * self.page_size,
+            io: io.and_then(|io| per_second(io_before, io, seconds)),
+            gpu: None,
         };
         Some((process, known))
+    }
+
+    /// Only what reached a disk, not what came from the cache.
+    fn io_total(&mut self, path: &Path) -> Option<u64> {
+        self.buffer.clear();
+        File::open(path.join("io"))
+            .ok()?
+            .read_to_end(&mut self.buffer)
+            .ok()?;
+        let text = std::str::from_utf8(&self.buffer).ok()?;
+        let value = |key: &str| {
+            let line = text.lines().find_map(|line| line.strip_prefix(key))?;
+            line.trim().parse::<u64>().ok()
+        };
+        Some(value("read_bytes:")? + value("write_bytes:")?)
     }
 }
 
@@ -138,6 +165,16 @@ impl Collector for ProcessCollector {
         let processes = self.sample(now);
         Some(Update::Processes(Sample::new(Instant::now(), processes)))
     }
+}
+
+/// PID and start time of the process in `/proc/<pid>`.
+pub fn read_id(path: &Path) -> Option<ProcessId> {
+    let stat = fs::read(path.join("stat")).ok()?;
+    let stat = Stat::from_read(stat.as_slice()).ok()?;
+    Some(ProcessId {
+        pid: stat.pid,
+        start_time: stat.starttime,
+    })
 }
 
 /// Empty for kernel threads.
@@ -217,11 +254,7 @@ mod tests {
     }
 
     fn process(tree: &Tree, pid: i32, name: &str, ticks: u64, start: u64) {
-        let stat = format!(
-            "{pid} ({name}) S 1 1 1 0 -1 0 0 0 0 0 {ticks} 0 0 0 20 -5 3 0 {start} 1000 7 \
-             18446744073709551615 0 0 0 0 0 0 0 0 0 0 0 0 17 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n"
-        );
-        tree.file(&format!("proc/{pid}/stat"), &stat).file(
+        tree.stat(pid, name, ticks, start).file(
             &format!("proc/{pid}/cmdline"),
             &format!("/bin/{name}\0--flag\0"),
         );
@@ -241,6 +274,21 @@ mod tests {
         assert_eq!(&*sample[0].command, "/bin/web (x) server --flag");
         assert_eq!(sample[0].memory, 7 * collector.page_size);
         assert_eq!(sample[0].nice, -5);
+    }
+
+    #[test]
+    fn disk_rate_only_where_it_can_be_read() {
+        let tree = Tree::new();
+        process(&tree, 10, "own", 1, 5);
+        process(&tree, 11, "other", 1, 5);
+        let io = |bytes: u64| format!("rchar: 9\nread_bytes: {bytes}\nwrite_bytes: 50\n");
+        tree.file("proc/10/io", &io(100));
+        let mut collector = ProcessCollector::new(&tree.roots());
+        collector.sample(at(1));
+        tree.file("proc/10/io", &io(4100));
+        let sample = collector.sample(at(3)).unwrap();
+        let rate = |pid| sample.iter().find(|p| p.id.pid == pid).unwrap().io;
+        assert_eq!((rate(10), rate(11)), (Some(2000.0), None));
     }
 
     #[test]

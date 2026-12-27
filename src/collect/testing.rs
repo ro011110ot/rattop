@@ -32,6 +32,15 @@ impl Tree {
         self
     }
 
+    /// `/proc/<pid>/stat` of a process with parent 1.
+    pub fn stat(&self, pid: i32, name: &str, ticks: u64, start: u64) -> &Self {
+        let stat = format!(
+            "{pid} ({name}) S 1 1 1 0 -1 0 0 0 0 0 {ticks} 0 0 0 20 -5 3 0 {start} 1000 7 \
+             18446744073709551615 0 0 0 0 0 0 0 0 0 0 0 0 17 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n"
+        );
+        self.file(&format!("proc/{pid}/stat"), &stat)
+    }
+
     /// `target` is relative to the root of the tree.
     pub fn link(&self, path: &str, target: &str) -> &Self {
         let path = self.root.join(path);

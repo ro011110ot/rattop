@@ -1,6 +1,7 @@
 //! GPU backends. Every card is handled by the backend of its kernel driver.
 
 mod amd;
+mod clients;
 mod intel;
 #[cfg(feature = "nvidia")]
 mod nvidia;
@@ -40,12 +41,12 @@ impl GpuCollector {
         for (driver, card) in cards(&roots.sys) {
             match driver.as_str() {
                 "i915" | "xe" => backends.push(Box::new(intel::Intel::new(roots, card))),
-                "amdgpu" => backends.push(Box::new(amd::Amd::new(card))),
+                "amdgpu" => backends.push(Box::new(amd::Amd::new(roots, card))),
                 _ => tracing::info!(driver, "no GPU backend for this driver"),
             }
         }
         #[cfg(feature = "nvidia")]
-        if let Some(backend) = nvidia::Nvidia::new() {
+        if let Some(backend) = nvidia::Nvidia::new(roots) {
             backends.push(Box::new(backend));
         }
         Self {
