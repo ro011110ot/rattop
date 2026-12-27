@@ -9,6 +9,7 @@ src/
 ├── app/
 │   ├── mod.rs       # App state, Action, Effect, dialogs, pause, visible panels
 │   ├── processes.rs # sort, filter, tree, selection and following by ProcessId
+│   ├── recorder.rs  # the last minutes for rewinding
 │   ├── details.rs   # the process in the details window
 │   └── options.rs   # settings of the options menu
 ├── collect/
@@ -17,8 +18,10 @@ src/
 │   ├── rate.rs      # the only place that turns counters into rates
 │   ├── perf.rs      # performance events, for i915 and RAPL
 │   ├── cpu.rs  memory.rs  disk.rs  mounts.rs  network.rs  process.rs  details.rs
-│   ├── power.rs  sensors.rs  battery.rs
-│   └── gpu/         # GpuBackend trait; intel.rs, amd.rs, nvidia.rs (feature)
+│   ├── power.rs  sensors.rs  battery.rs  pressure.rs
+│   ├── cgroup.rs    # path -> service, app, container, VM
+│   └── gpu/         # GpuBackend trait; intel.rs, amd.rs, nvidia.rs (feature),
+│                    # clients.rs (usage per process through fdinfo)
 ├── model/           # plain snapshot types, history ring buffer
 ├── ui/              # layout, one module per panel, windows, graph and meter widgets
 ├── theme/           # percent -> color, color depth, btop theme files
@@ -37,10 +40,10 @@ save the config) instead of doing I/O. `main` hands effects to a small executor.
 | UI (main) | Receive messages, `update`, draw | on demand |
 | Input | `crossterm::event::read` | blocks |
 | Signals | SIGTERM, SIGHUP, SIGINT through `signal-hook` | blocks |
-| System | CPU, memory, disk counters, network, later PSI | set interval |
-| Processes | `/proc/<pid>`, later I/O and `fdinfo` | set interval |
+| System | CPU, memory, disk counters, network, PSI, RAPL | set interval |
+| Processes | `/proc/<pid>`: `stat`, `io`, `cgroup` | set interval |
 | Sensors | hwmon, battery; can be slow on some hardware | set interval, at least 1 s |
-| GPU | Active backend | set interval |
+| GPU | Active backend, `fdinfo` of all readable processes | set interval |
 | Details | One process in the details window; its memory map can block | set interval |
 | Mounts | One short thread per mount for `statvfs`, at most one call in flight | 5 s |
 
@@ -88,8 +91,9 @@ struct ProcessId { pid: u32, start_time: u64 }
 - Names and command lines are `Arc<str>`. The collector keeps them per process, so all
   snapshots share one copy.
 - The history is a ring of snapshots without their process lists. Graphs are derived from
-  it, so a panel can be drawn for any moment by passing a shorter history. Phase 5a adds
-  the shortened process lists.
+  it, so a panel can be drawn for any moment by passing a shorter history.
+- `Process::gpu` comes from the GPU collector. The app adds it when a process list arrives,
+  so it can be one interval older than the rest.
 
 ## Rates
 
@@ -118,6 +122,31 @@ btop has three colors per gradient, for 0, 50 and 100 %. We place them at 0, 50 
 with a mixed color at 75 %, so that a theme warns as early as our own colors do.
 `colors` and `metric_colors` in the config win over the theme. The dimmed text is derived
 from the text color, so that its contrast is similar in all themes.
+
+## Pressure
+
+`stall` is the growth of `total` in `/proc/pressure/*` divided by the elapsed time, not
+`avg10`: it reacts at once, and the kernel brings `total` up to date with every read.
+
+## Groups
+
+The group of a process comes from its cgroup path alone. The outermost container counts, so
+Docker inside of an LXC container belongs to the container. All instances of an app are one
+group. Docker containers only have their ID, because the name would need the daemon. Memory
+is the sum of the resident sizes and counts shared pages several times.
+
+## Rewind
+
+- `Recorder` keeps one snapshot per second for `history_minutes`, on a fixed grid, so that
+  a short interval does not make it larger.
+- The process list is the union of the top 20 by CPU, memory, disk and GPU. The panel says
+  that it is shortened. Group sums of the past are therefore too small.
+- Rewinding is a pause with a position. The app replaces its snapshot by the recorded one,
+  and `App::past()` gives the graphs the recorded time up to there. Panels do not know the
+  difference.
+- Signals are refused at three places: opening the dialog, from the details, and when the
+  question is answered.
+- A process that is not in a shortened list is not treated as ended.
 
 ## Pause
 
@@ -149,6 +178,8 @@ per second, 88 bytes per process, 8 disks, 8 interfaces, 60 groups.
 Names and command lines are extra; at 200 bytes each, 5000 different processes need about
 1 MiB. So the 50 MB goal is realistic with the shortened list. The complete list would use
 up about half of it, so we stay with the top 20.
+
+The finished program needs 14.1 MiB with ten recorded minutes, see `docs/performance.md`.
 
 ## Expected load
 

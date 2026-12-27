@@ -27,5 +27,24 @@ Same day and method, 20 s, about 420 processes, without `cap_perfmon`: 1.4 % at 
 1.8 % at 400x100, RSS 6.9 and 9.6 MiB. The new features cost nothing measurable while they
 are not in use. With `cap_perfmon`, phase 3 needed 1.0 % at 200x50.
 
+## After phase 5a
+
+Same day, 20 s at 200x50, about 460 processes, without `cap_perfmon`, single runs while the
+memory test below was running too: 1.9 % normally and 1.6 % with groups. The difference
+between the two is noise. By thread in the first run: processes 0.97 %, GPU 0.51 %, drawing
+0.18 %. The process thread now also reads `io`, and `cgroup` now and then.
+
+Memory over a real run of more than ten minutes at 200x50 and a 1 s interval:
+
+| Recorded | RSS | Anonymous |
+|---|---|---|
+| start | 5.8 MiB | 1.3 MiB |
+| 2 min | 8.8 MiB | 4.1 MiB |
+| 6 min | 11.3 MiB | 6.6 MiB |
+| 10 min (full) | 14.1 MiB | 9.4 MiB |
+| rewound by 3 min | 14.3 MiB | 9.6 MiB |
+
+The goals are 30 MB without and 50 MB with the full history.
+
 Ideas for phase 6: keep `stat` files open between rounds, and search for GPU clients less
 often.
