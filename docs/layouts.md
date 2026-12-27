@@ -6,7 +6,7 @@ colors. The numbers in the titles are the keys that toggle a panel.
 ## Rules
 
 - The layout is chosen by the space available, not by three fixed sizes:
-  `compact` below 110 columns or 32 rows, `normal`, and `wide` from 240 columns.
+  `compact` below 110 columns or 32 rows, `normal`, and `wide` from 240x32.
 - When space is short, content goes in this order: graphs, extra lines, columns, panels.
   The process list and the header stay longest.
 - A panel without a data source disappears, and its neighbours take the space.

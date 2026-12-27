@@ -61,8 +61,10 @@ user. Each value is one complete pass over all processes.
 Weak point: the last release is 16 months old. The formats are stable, and a single parser
 can be replaced by our own if needed.
 
-`sysinfo` is still in `Cargo.toml` from the project template. It is removed at the start
-of phase 3.
+Later finding (phase 3): the process collector reads `/proc/<pid>/stat` itself and uses
+`procfs` only as the parser. Opening every process directory as `procfs` does cost about
+half as much again. `procfs` also returns mount points undecoded (`\040` for a space), so
+we decode them.
 
 ## Other rejected candidates
 
@@ -106,7 +108,8 @@ Not tested: the PMU with `cap_perfmon`. That needs `setcap` on the finished bina
   through an optional Ratatui backend; we do not build it.
 - No entry in the OSV database for the 232 packages of the test lock file (this includes
   packages for other platforms).
-- `cargo deny` is not installed yet, so `cargo deny check` has not been run.
+- `cargo deny check` passes with all features (phase 3). `libloading`, used by
+  `nvml-wrapper`, brings the ISC license.
 - Test project with this set, `color-eyre` and `nvml-wrapper` declared, NVIDIA off:
   119 crates in the tree. Clean release build with thin LTO: under two minutes on the
   laptop. A binary size is only meaningful once there is a real program.

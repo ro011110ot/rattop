@@ -37,7 +37,7 @@ save the config) instead of doing I/O. `main` hands effects to a small executor.
 | Processes | `/proc/<pid>`, later I/O and `fdinfo` | set interval |
 | Sensors | hwmon, battery; can be slow on some hardware | set interval, at least 1 s |
 | GPU | Active backend | set interval |
-| Mounts | One worker per mount for `statvfs`, at most one call in flight | 5 s |
+| Mounts | One short thread per mount for `statvfs`, at most one call in flight | 5 s |
 
 - All threads send to one bounded channel (64 messages). Collectors use `try_send` and
   drop a sample if the UI is behind. Input and signals use `send`.
@@ -47,6 +47,8 @@ save the config) instead of doing I/O. `main` hands effects to a small executor.
 - A worker that panics is caught at the thread boundary and reported as failed. The panel
   shows `n/a`. Ratatui's panic hook would restore the terminal in the middle of the
   program, so our hook only does that for the UI thread.
+- Updates that arrive within 40 ms are drawn together. A key is answered at once.
+- GPU clients: a full search every 10 samples; in between, one `fdinfo` file per client.
 - No async: a handful of blocking threads is simpler.
 
 ## Data model
@@ -79,16 +81,20 @@ struct ProcessId { pid: u32, start_time: u64 }
   to `Arc` this copies nothing.
 - Panels get `&Snapshot` and the history up to that moment. Live and rewind use the same
   drawing code.
-- Names and command lines are stored once in a string table and referenced by number.
+- Names and command lines are `Arc<str>`. The collector keeps them per process, so all
+  snapshots share one copy.
+- The history is a ring of snapshots without their process lists. Graphs are derived from
+  it, so a panel can be drawn for any moment by passing a shorter history. Phase 5a adds
+  the shortened process lists.
 
 ## Rates
 
 - `delta / elapsed` with the monotonic clock of the actual reads.
 - A counter that goes down gives no value for this interval, not 0 and not a huge number.
   Exception: RAPL, whose maximum is known.
-- After a gap of more than three intervals (suspend, stopped process), the first sample
-  only sets a new base, and the graph shows a gap.
-- `CLOCK_BOOTTIME` against `CLOCK_MONOTONIC` shows whether the system was suspended.
+- `CLOCK_BOOTTIME` against `CLOCK_MONOTONIC` shows whether the system was suspended. Then
+  the first sample only sets a new base, and the graph shows a gap.
+- A late sample on a busy system stays valid, because it is divided by the real time.
 
 ## Processes and signals
 
@@ -118,8 +124,8 @@ up about half of it, so we stay with the top 20.
 
 ## Expected load
 
-One pass over the processes takes about 5 ms and one search for GPU clients 15 ms every
-10 s. At a 1 s interval that is roughly 0.7 % of one core, before drawing. The goal of
+Estimate before phase 3: about 0.7 % of one core, before drawing. Measured results are in
+`docs/performance.md`. The goal of
 "under 1 % total CPU load" is read as 1 % of all four cores, which is 4 % of one core. btop
 needed 0.6 % of one core in our short measurement, so matching btop is the harder goal.
 
@@ -136,7 +142,8 @@ needed 0.6 % of one core in our short measurement, so matching btop is the harde
 
 ## Tests
 
-- Collectors get their root path; fixtures live in `tests/fixtures/<case>/{proc,sys}`.
+- Collectors get their root path; tests build small trees in
+  a temporary directory (`collect/testing.rs`).
 - `rate.rs` and `update.rs` are pure functions and get unit tests without a terminal.
 - `TestBackend` snapshots for 80x24, 120x40 and 400x60, plus tiny sizes.
 - One end-to-end test in a pseudo-terminal: start, quit, SIGTERM, terminal restored.
