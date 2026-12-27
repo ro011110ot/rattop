@@ -48,6 +48,35 @@ pub fn duration(seconds: f64) -> String {
     }
 }
 
+/// A long time in two units: `4d 15h`, `3h 12m`, `5m`.
+pub fn span(seconds: f64) -> String {
+    let minutes = seconds.max(0.0) as u64 / 60;
+    let hours = minutes / 60;
+    match (hours / 24, hours) {
+        (0, 0) => format!("{minutes}m"),
+        (0, _) => format!("{hours}h {}m", minutes % 60),
+        (days, _) => format!("{days}d {}h", hours % 24),
+    }
+}
+
+/// Text in lines of at most `width` cells.
+pub fn wrap(text: &str, width: usize) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    let mut used = 0;
+    for c in text.chars() {
+        let next = c.width().unwrap_or(0);
+        if used + next > width && used > 0 {
+            lines.push(String::new());
+            used = 0;
+        }
+        used += next;
+        if let Some(line) = lines.last_mut() {
+            line.push(c);
+        }
+    }
+    lines
+}
+
 /// Exactly `width` cells: cut with `…` or filled with spaces.
 pub fn fit(text: &str, width: usize) -> String {
     let have = text.width();
@@ -109,5 +138,16 @@ mod tests {
         assert_eq!(duration(75.0), "1:15");
         assert_eq!(duration(3661.0), "1:01:01");
         assert_eq!(duration(400_000.0), "4d 15h");
+        assert_eq!(span(400_000.0), "4d 15h");
+        assert_eq!(span(3700.0), "1h 1m");
+        assert_eq!(span(59.0), "0m");
+    }
+
+    #[test]
+    fn wrap_loses_nothing() {
+        assert_eq!(wrap("abcdef", 4), ["abcd", "ef"]);
+        assert_eq!(wrap("a日本", 3), ["a日", "本"]);
+        assert_eq!(wrap("", 4), [""]);
+        assert_eq!(wrap("ab", 0).concat(), "ab");
     }
 }

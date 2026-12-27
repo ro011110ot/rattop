@@ -61,6 +61,8 @@ impl CpuCollector {
             mhz: average(result.iter().filter_map(|core| core.mhz)),
             cores: result,
             load: self.load(),
+            watts: None,
+            uptime: uptime(&self.roots),
         })
     }
 
@@ -74,6 +76,11 @@ impl CpuCollector {
     fn read_info(&self) -> Info {
         read_text(self.roots.proc.join("cpuinfo")).map_or_else(Info::default, |t| Info::parse(&t))
     }
+}
+
+pub fn uptime(roots: &Roots) -> Option<f64> {
+    let text = read_text(roots.proc.join("uptime"))?;
+    text.split_whitespace().next()?.parse().ok()
 }
 
 fn average(values: impl Iterator<Item = u32>) -> Option<u32> {

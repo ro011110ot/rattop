@@ -115,12 +115,11 @@ pub fn meter(
 pub fn frame(
     title: &str,
     info: Line<'_>,
-    focused: bool,
+    border: Style,
     theme: &Theme,
     area: Rect,
     buf: &mut Buffer,
 ) -> Rect {
-    let border = if focused { theme.key } else { theme.border };
     let first = title.split("  ").next().unwrap_or(title);
     let first = Line::styled(format!(" {first} "), theme.title);
     let mut title = Line::styled(format!(" {title} "), theme.title);
@@ -161,7 +160,7 @@ pub fn frame(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{Depth, Gradients};
+    use crate::theme::{Depth, Gradients, Palette};
 
     fn draw(values: &[Option<f64>], symbols: Symbols, width: u16, height: u16) -> Vec<String> {
         let area = Rect::new(0, 0, width, height);
@@ -204,7 +203,7 @@ mod tests {
 
     #[test]
     fn meter_has_a_fixed_width() {
-        let theme = Theme::new(Depth::None, Gradients::default());
+        let theme = Theme::new(Depth::None, &Palette::default(), Gradients::default(), true);
         for value in [None, Some(-3.0), Some(50.0), Some(400.0)] {
             let line = Line::from(meter(&theme, Metric::Cpu, value, 10));
             assert_eq!(line.width(), 10);

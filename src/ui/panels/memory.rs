@@ -12,7 +12,14 @@ use crate::ui::widgets::{Point, frame, graph, meter};
 pub fn draw(view: &View, area: Rect, buf: &mut Buffer) {
     let snapshot = &view.app.snapshot;
     let note = info(vec![view.age(&snapshot.memory)]);
-    let inner = frame("MEM", note, false, view.theme, area, buf);
+    let inner = frame(
+        "MEM",
+        note,
+        view.theme.borders.memory,
+        view.theme,
+        area,
+        buf,
+    );
     let Some(memory) = snapshot.memory.get() else {
         return;
     };

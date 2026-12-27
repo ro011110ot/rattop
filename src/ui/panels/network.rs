@@ -4,8 +4,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 
 use super::{info, lines, window};
-use crate::app::Panel;
-use crate::model::Interface;
+use crate::model::{Interface, Panel};
 use crate::theme::Metric;
 use crate::ui::View;
 use crate::ui::format::{bytes, fit, optional};
@@ -32,8 +31,8 @@ pub fn draw(view: &View, gpu_line: bool, area: Rect, buf: &mut Buffer) {
     let list_height = usize::from(available - graph_height);
     let (offset, position) = window(interfaces.len(), list_height, app.network_offset);
     let note = info(vec![view.age(&snapshot.network), position.map(Into::into)]);
-    let focused = app.focus == Panel::Network;
-    let inner = frame("NET", note, focused, view.theme, area, buf);
+    let border = view.border(Panel::Network, view.theme.borders.network);
+    let inner = frame("NET", note, border, view.theme, area, buf);
     let width = usize::from(inner.width);
     let mut rest = inner;
     if let Some(first) = interfaces.first().filter(|_| graph_height > 0) {

@@ -1,45 +1,113 @@
-//! `config.toml`. For now only colors and the limits that the kernel cannot tell us.
+//! `config.toml`: reading, checking and saving.
+
+mod file;
+mod save;
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
+use clap::ValueEnum;
 use serde::Deserialize;
 
-use crate::theme::{Gradient, Gradients, Stop};
+use crate::app::SortKey;
+use crate::model::Panel;
+use crate::theme::{Depth, Gradient, Gradients};
+use crate::ui::Symbols;
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+pub use save::save;
+
+pub const TEMPLATE: &str = include_str!("default.toml");
+pub const DEFAULT_THEME: &str = "default";
+pub const MIN_INTERVAL: f64 = 0.1;
+pub const MAX_INTERVAL: f64 = 60.0;
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Config {
-    /// Color stops for all metrics.
-    colors: Option<Vec<ColorStop>>,
-    /// Color stops for single metrics.
-    metric_colors: MetricColors,
+    pub settings: Settings,
+    /// At least one.
+    pub presets: Vec<Preset>,
+    colors: Colors,
     /// Temperature in °C that counts as 100 %, instead of the limit of the sensor.
     pub critical_temperature: Option<f64>,
-    /// Speed in Mbit/s for interfaces that do not report one, such as Wi-Fi.
+    /// Mbit/s.
     link_speed: BTreeMap<String, f64>,
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct MetricColors {
-    cpu: Option<Vec<ColorStop>>,
-    memory: Option<Vec<ColorStop>>,
-    swap: Option<Vec<ColorStop>>,
-    gpu: Option<Vec<ColorStop>>,
-    temperature: Option<Vec<ColorStop>>,
-    disk: Option<Vec<ColorStop>>,
-    network: Option<Vec<ColorStop>>,
+/// What the options menu can change.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    pub interval: Duration,
+    pub theme: String,
+    pub theme_background: bool,
+    pub color: ColorChoice,
+    pub symbols: SymbolChoice,
+    pub preset: String,
+    pub tree: bool,
+    pub sort: SortKey,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ColorStop {
-    percent: f64,
-    color: String,
+#[derive(Clone, Debug, PartialEq)]
+pub struct Preset {
+    pub name: String,
+    pub panels: Vec<Panel>,
+}
+
+/// Gradients that replace those of the theme.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Colors {
+    all: Option<Gradient>,
+    cpu: Option<Gradient>,
+    memory: Option<Gradient>,
+    swap: Option<Gradient>,
+    gpu: Option<Gradient>,
+    temperature: Option<Gradient>,
+    disk: Option<Gradient>,
+    network: Option<Gradient>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            interval: Duration::from_secs(1),
+            theme: DEFAULT_THEME.into(),
+            theme_background: true,
+            color: ColorChoice::Auto,
+            symbols: SymbolChoice::Auto,
+            preset: "all".into(),
+            tree: false,
+            sort: SortKey::Cpu,
+        }
+    }
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            settings: Settings::default(),
+            presets: default_presets(),
+            colors: Colors::default(),
+            critical_temperature: None,
+            link_speed: BTreeMap::new(),
+        }
+    }
+}
+
+fn default_presets() -> Vec<Preset> {
+    use Panel::{Cpu, Disks, Gpu, Memory, Network, Processes};
+    let preset = |name: &str, panels: &[Panel]| Preset {
+        name: name.into(),
+        panels: panels.to_vec(),
+    };
+    vec![
+        preset("all", &Panel::ALL),
+        preset("processes", &[Cpu, Processes]),
+        preset("system", &[Cpu, Memory, Disks, Network, Gpu]),
+    ]
 }
 
 impl Config {
@@ -57,36 +125,26 @@ impl Config {
         }
     }
 
-    fn parse(text: &str) -> Result<Self> {
-        let config: Self = toml::from_str(text)?;
-        config.gradients()?;
-        if let Some(limit) = config.critical_temperature {
-            ensure!(
-                (40.0..=150.0).contains(&limit),
-                "critical_temperature must be between 40 and 150, not {limit}"
-            );
-        }
-        for (name, speed) in &config.link_speed {
-            ensure!(*speed > 0.0, "link_speed.{name} must be greater than 0");
-        }
-        Ok(config)
+    pub fn parse(text: &str) -> Result<Self> {
+        file::parse(text)
     }
 
-    pub fn gradients(&self) -> Result<Gradients> {
-        let general = gradient("colors", self.colors.as_deref(), &Gradient::default())?;
-        let single = |name: &str, stops: &Option<Vec<ColorStop>>| {
-            gradient(&format!("metric_colors.{name}"), stops.as_deref(), &general)
+    /// The gradients of the theme with the changes from the file.
+    pub fn gradients(&self, theme: &Gradients) -> Gradients {
+        let colors = &self.colors;
+        let choose = |own: &Option<Gradient>, theme: &Gradient| {
+            let chosen = own.as_ref().or(colors.all.as_ref());
+            chosen.unwrap_or(theme).clone()
         };
-        let metrics = &self.metric_colors;
-        Ok(Gradients {
-            cpu: single("cpu", &metrics.cpu)?,
-            memory: single("memory", &metrics.memory)?,
-            swap: single("swap", &metrics.swap)?,
-            gpu: single("gpu", &metrics.gpu)?,
-            temperature: single("temperature", &metrics.temperature)?,
-            disk: single("disk", &metrics.disk)?,
-            network: single("network", &metrics.network)?,
-        })
+        Gradients {
+            cpu: choose(&colors.cpu, &theme.cpu),
+            memory: choose(&colors.memory, &theme.memory),
+            swap: choose(&colors.swap, &theme.swap),
+            gpu: choose(&colors.gpu, &theme.gpu),
+            temperature: choose(&colors.temperature, &theme.temperature),
+            disk: choose(&colors.disk, &theme.disk),
+            network: choose(&colors.network, &theme.network),
+        }
     }
 
     /// Bytes per second.
@@ -96,34 +154,7 @@ impl Config {
     }
 }
 
-fn gradient(name: &str, stops: Option<&[ColorStop]>, default: &Gradient) -> Result<Gradient> {
-    let Some(stops) = stops else {
-        return Ok(default.clone());
-    };
-    let stops = stops
-        .iter()
-        .map(|stop| {
-            let color = parse_color(&stop.color).with_context(|| {
-                format!("{name}: \"{}\" is not a color like #4ec24e", stop.color)
-            })?;
-            Ok(Stop {
-                percent: stop.percent,
-                color,
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
-    Gradient::new(stops)
-        .with_context(|| format!("{name}: needs at least one stop, with percent from 0 to 100"))
-}
-
-fn parse_color(text: &str) -> Option<(u8, u8, u8)> {
-    let hex = text.strip_prefix('#').filter(|hex| hex.len() == 6)?;
-    let value = u32::from_str_radix(hex, 16).ok()?;
-    let [_, red, green, blue] = value.to_be_bytes();
-    Some((red, green, blue))
-}
-
-fn default_path() -> Option<PathBuf> {
+pub fn default_path() -> Option<PathBuf> {
     Some(base_directory("XDG_CONFIG_HOME", ".config")?.join("rstop/config.toml"))
 }
 
@@ -137,25 +168,124 @@ pub fn base_directory(variable: &str, default: &str) -> Option<PathBuf> {
     absolute(variable).or_else(|| Some(absolute("HOME")?.join(default)))
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum ColorChoice {
+    #[default]
+    Auto,
+    Never,
+    #[value(name = "16")]
+    #[serde(rename = "16")]
+    Ansi16,
+    #[value(name = "256")]
+    #[serde(rename = "256")]
+    Ansi256,
+    Truecolor,
+}
+
+impl ColorChoice {
+    pub const ALL: [Self; 5] = [
+        Self::Auto,
+        Self::Never,
+        Self::Ansi16,
+        Self::Ansi256,
+        Self::Truecolor,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Never => "never",
+            Self::Ansi16 => "16",
+            Self::Ansi256 => "256",
+            Self::Truecolor => "truecolor",
+        }
+    }
+
+    pub fn depth(self) -> Option<Depth> {
+        match self {
+            Self::Auto => None,
+            Self::Never => Some(Depth::None),
+            Self::Ansi16 => Some(Depth::Ansi16),
+            Self::Ansi256 => Some(Depth::Ansi256),
+            Self::Truecolor => Some(Depth::TrueColor),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum SymbolChoice {
+    #[default]
+    Auto,
+    Braille,
+    Blocks,
+}
+
+impl SymbolChoice {
+    pub const ALL: [Self; 3] = [Self::Auto, Self::Braille, Self::Blocks];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Braille => "braille",
+            Self::Blocks => "blocks",
+        }
+    }
+
+    /// `term` is the environment variable `TERM`.
+    pub fn choose(self, term: Option<&OsStr>) -> Symbols {
+        match self {
+            Self::Braille => Symbols::Braille,
+            Self::Blocks => Symbols::Blocks,
+            // The font of the Linux console has no braille.
+            Self::Auto if term.is_some_and(|term| term == "linux") => Symbols::Blocks,
+            Self::Auto => Symbols::Braille,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use ratatui::style::Color;
 
     use super::*;
-    use crate::theme::Depth;
+
+    #[test]
+    fn template_contains_the_defaults() {
+        assert_eq!(Config::parse(TEMPLATE).unwrap(), Config::default());
+        assert_eq!(Config::parse("").unwrap(), Config::default());
+    }
+
+    #[test]
+    fn commented_examples_are_valid() {
+        // Prose has a sentence after the comment sign, examples have TOML.
+        let is_example = |line: &str| {
+            let text = line.trim_start_matches("# ").trim_start();
+            text.starts_with(['[', '{', ']']) || text.contains(" = ")
+        };
+        let lines = TEMPLATE.lines().map(|line| match line.strip_prefix("# ") {
+            Some(text) if is_example(line) => text,
+            _ => line,
+        });
+        let config = Config::parse(&lines.collect::<Vec<_>>().join("\n")).unwrap();
+        assert_eq!(config.presets, default_presets());
+        assert_eq!(config.critical_temperature, Some(95.0));
+        assert!(config.colors.all == Some(Gradient::default()));
+        assert!(config.colors.temperature.is_some());
+    }
 
     #[test]
     fn single_metric_wins_over_general_colors() {
         let config = Config::parse(
-            "critical_temperature = 90\n\
-             colors = [{ percent = 0, color = \"#0000ff\" }]\n\
+            "colors = [{ percent = 0, color = \"#0000ff\" }]\n\
              [metric_colors]\n\
              cpu = [{ percent = 0, color = \"#ff0000\" }]\n\
              [link_speed]\n\
              wlan0 = 400\n",
         )
         .unwrap();
-        let gradients = config.gradients().unwrap();
+        let gradients = config.gradients(&Gradients::default());
         let color = |gradient: &Gradient| gradient.color(10.0, Depth::TrueColor);
         assert_eq!(color(&gradients.cpu), Color::Rgb(255, 0, 0));
         assert_eq!(color(&gradients.disk), Color::Rgb(0, 0, 255));
@@ -164,14 +294,37 @@ mod tests {
     }
 
     #[test]
-    fn errors_name_the_problem() {
-        let message = |text: &str| format!("{:#}", Config::parse(text).unwrap_err());
-        assert!(message("\nintervall = 1\n").contains("line 2"));
-        let color = "colors = [{ percent = 0, color = \"red\" }]";
-        assert!(message(color).contains("\"red\" is not a color"));
-        assert!(message("colors = [{ percent = 120, color = \"#000000\" }]").contains("0 to 100"));
-        assert!(message("[link_speed]\nwlan0 = 0").contains("wlan0"));
-        assert!(message("critical_temperature = 9").contains("between 40"));
+    fn errors_name_line_and_problem() {
+        let cases = [
+            ("\nintervall = 1\n", 2, "intervall"),
+            ("tree = false\ninterval = 0\n", 2, "0.1 to 60"),
+            (
+                "colors = [\n{ percent = 0, color = \"red\" },\n]",
+                2,
+                "\"red\" is not a color",
+            ),
+            (
+                "colors = [\n{ percent = 120, color = \"#000000\" }]",
+                2,
+                "0 to 100",
+            ),
+            ("\n\ncolors = []", 3, "at least one"),
+            ("[metric_colors]\ncpu = []", 2, "metric_colors.cpu"),
+            ("[link_speed]\nwlan0 = 0", 2, "greater than 0"),
+            ("critical_temperature = 9", 1, "40 to 150"),
+            ("\npreset = \"nope\"", 2, "there is no preset \"nope\""),
+            (
+                "preset = \"a\"\n[[presets]]\nname = \"a\"\npanels = []",
+                4,
+                "at least one panel",
+            ),
+            ("sort = \"size\"", 1, "size"),
+        ];
+        for (text, line, part) in cases {
+            let message = format!("{:#}", Config::parse(text).unwrap_err());
+            assert!(message.contains(&format!("line {line}")), "{message}");
+            assert!(message.contains(part), "{message}");
+        }
     }
 
     #[test]

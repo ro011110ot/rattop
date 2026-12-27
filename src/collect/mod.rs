@@ -1,11 +1,16 @@
 //! Reads the system. Every collector runs in its own thread and sends finished samples.
 
+mod battery;
 mod cpu;
+mod details;
 mod disk;
 mod gpu;
 mod memory;
 mod mounts;
 mod network;
+mod pace;
+mod perf;
+mod power;
 mod process;
 mod rate;
 mod sensors;
@@ -20,8 +25,14 @@ use std::sync::mpsc::{SyncSender, TrySendError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::model::{Cpu, Disk, Filesystem, Gpu, Interface, Memory, Process, Sample, Sensors};
+use crate::model::{
+    Battery, Cpu, Disk, Filesystem, Gpu, Interface, Memory, Process, ProcessDetails, Sample,
+    Sensors,
+};
 use rate::Now;
+
+pub use details::Watched;
+pub use pace::Pace;
 
 /// Where the system is read from. Tests point this at a directory with fixtures.
 #[derive(Clone, Debug)]
@@ -61,7 +72,12 @@ pub enum Update {
         network: Sample<Vec<Interface>>,
     },
     Processes(Sample<Vec<Process>>),
-    Sensors(Sample<Sensors>),
+    /// More about the watched process.
+    Details(Box<ProcessDetails>),
+    Sensors {
+        sensors: Sample<Sensors>,
+        battery: Sample<Battery>,
+    },
     Gpus(Sample<Vec<Gpu>>),
     Filesystems(Sample<Vec<Filesystem>>),
     /// The collector crashed and will send nothing more.
@@ -76,33 +92,47 @@ trait Collector {
 /// Starts all collectors. `wrap` turns an update into the message type of the main loop.
 pub fn start<M: Send + 'static>(
     roots: &Roots,
-    interval: Duration,
+    pace: &Pace,
+    watched: &Watched,
     sender: &SyncSender<M>,
     wrap: fn(Update) -> M,
 ) -> std::io::Result<()> {
-    let slow = interval.max(Duration::from_secs(1));
+    let normal = |interval| interval;
+    let slow = |interval: Duration| interval.max(Duration::from_secs(1));
     let start = Start {
         roots,
+        pace,
         sender,
         wrap,
     };
-    start.thread(Source::System, interval, |roots| System::new(&roots))?;
-    start.thread(Source::Processes, interval, |roots| {
+    start.thread(Source::System, normal, |roots| System::new(&roots))?;
+    start.thread(Source::Processes, normal, |roots| {
         process::ProcessCollector::new(&roots)
     })?;
     start.thread(Source::Sensors, slow, |roots| {
         sensors::SensorCollector::new(&roots)
     })?;
-    start.thread(Source::Gpus, interval, |roots| {
-        gpu::GpuCollector::new(&roots)
-    })?;
-    start.thread(Source::Filesystems, Duration::from_secs(5), |roots| {
-        mounts::MountCollector::new(&roots)
-    })
+    start.thread(Source::Gpus, normal, |roots| gpu::GpuCollector::new(&roots))?;
+    start.thread(
+        Source::Filesystems,
+        |_| Duration::from_secs(5),
+        |roots| mounts::MountCollector::new(&roots),
+    )?;
+    let (proc, pace) = (roots.proc.clone(), pace.clone());
+    let (watched, sender) = (watched.clone(), sender.clone());
+    let send = move |details| {
+        let result = sender.try_send(wrap(Update::Details(Box::new(details))));
+        !matches!(result, Err(TrySendError::Disconnected(_)))
+    };
+    thread::Builder::new()
+        .name("details".into())
+        .spawn(move || details::watch(&proc, &pace, &watched, send))?;
+    Ok(())
 }
 
 struct Start<'a, M> {
     roots: &'a Roots,
+    pace: &'a Pace,
     sender: &'a SyncSender<M>,
     wrap: fn(Update) -> M,
 }
@@ -111,16 +141,17 @@ impl<M: Send + 'static> Start<'_, M> {
     fn thread<C: Collector + 'static>(
         &self,
         source: Source,
-        interval: Duration,
-        create: fn(Roots) -> C,
+        limit: fn(Duration) -> Duration,
+        create: impl FnOnce(Roots) -> C + Send + 'static,
     ) -> std::io::Result<()> {
         let roots = self.roots.clone();
+        let pace = self.pace.clone();
         let sender = self.sender.clone();
         let wrap = self.wrap;
         thread::Builder::new()
             .name(format!("{source:?}").to_lowercase())
             .spawn(move || {
-                let run = || repeat(create(roots), interval, &sender, wrap);
+                let run = || repeat(create(roots), &pace, limit, &sender, wrap);
                 if catch_unwind(AssertUnwindSafe(run)).is_err() {
                     // The panic hook has already written the details to the log.
                     let _ = sender.send(wrap(Update::Failed(source)));
@@ -132,22 +163,20 @@ impl<M: Send + 'static> Start<'_, M> {
 
 fn repeat<M>(
     mut collector: impl Collector,
-    interval: Duration,
+    pace: &Pace,
+    limit: fn(Duration) -> Duration,
     sender: &SyncSender<M>,
     wrap: fn(Update) -> M,
 ) {
-    let mut next = Instant::now();
+    // Counted from start to start, so that slow work does not stretch the interval.
+    let mut start = Instant::now();
     while let Some(update) = collector.collect(Now::read()) {
         // A full channel means that the UI is behind. The next sample is as good.
         if let Err(TrySendError::Disconnected(_)) = sender.try_send(wrap(update)) {
             return;
         }
-        next += interval;
-        let now = Instant::now();
-        if next < now {
-            next = now + interval;
-        }
-        thread::sleep(next - now);
+        pace.wait(start, limit);
+        start = Instant::now();
     }
 }
 
@@ -157,6 +186,7 @@ struct System {
     memory: memory::MemoryCollector,
     disks: disk::DiskCollector,
     network: network::NetworkCollector,
+    power: power::PowerCollector,
     clock: rate::RateClock,
 }
 
@@ -167,6 +197,7 @@ impl System {
             memory: memory::MemoryCollector::new(roots),
             disks: disk::DiskCollector::new(roots),
             network: network::NetworkCollector::new(roots),
+            power: power::PowerCollector::new(roots),
             clock: rate::RateClock::default(),
         }
     }
@@ -176,8 +207,10 @@ impl Collector for System {
     fn collect(&mut self, now: Now) -> Option<Update> {
         let seconds = self.clock.tick(now);
         let at = Instant::now();
+        let watts = self.power.sample(seconds);
+        let cpu = self.cpu.sample(seconds.is_some());
         Some(Update::System {
-            cpu: Sample::new(at, self.cpu.sample(seconds.is_some())),
+            cpu: Sample::new(at, cpu.map(|cpu| Cpu { watts, ..cpu })),
             memory: Sample::new(at, self.memory.sample()),
             disks: Sample::new(at, self.disks.sample(seconds)),
             network: Sample::new(at, self.network.sample(seconds)),

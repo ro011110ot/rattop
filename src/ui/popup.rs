@@ -4,16 +4,25 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Widget};
 
 use super::View;
-use super::widgets::frame;
-use crate::app::{Dialog, SIGNALS, Signal, Target};
+use super::format::{duration, fit, optional, percent, size, span, wrap};
+use super::widgets::{Point, frame, graph};
+use crate::app::{App, Details, Dialog, SIGNALS, Setting, Signal, Target};
+use crate::theme::Metric;
 
-const HELP: [(&str, &str); 26] = [
+/// Size of the details window without its border.
+const DETAILS_WIDTH: u16 = 100;
+const DETAILS_GRAPH: u16 = 4;
+
+const HELP: [(&str, &str); 36] = [
     ("Up Down  j k", "select a process"),
     ("PgUp PgDn  Ctrl-U Ctrl-D", "one page"),
     ("Home End  g G", "first, last"),
     ("Tab", "next panel to scroll"),
     ("Esc", "drop the selection"),
     ("", ""),
+    ("Enter", "details of the process"),
+    ("F", "follow the process in the list"),
+    ("x", "send a signal, asks first"),
     ("s  S", "next, previous sort column"),
     ("r", "reverse the order"),
     ("e", "tree"),
@@ -21,8 +30,13 @@ const HELP: [(&str, &str); 26] = [
     ("/  f", "filter: name, command, user, PID"),
     ("", "  !text is a regular expression"),
     ("Delete", "clear the filter"),
-    ("x", "send a signal, asks first"),
     ("", ""),
+    ("Space", "pause and continue the display"),
+    ("+  -", "longer, shorter interval"),
+    ("1 2 3", "show or hide CPU, memory, disks"),
+    ("4 5 6", "  network, GPU, processes"),
+    ("p  P", "next, previous preset"),
+    ("o", "options"),
     ("Mouse", "wheel, row, column title"),
     ("Ctrl-Z", "back to the shell, fg returns"),
     ("q  Ctrl-C", "quit"),
@@ -34,11 +48,19 @@ const HELP: [(&str, &str); 26] = [
     ("", "  the config or the highest rate"),
     ("GPU", "without cap_perfmon only your own"),
     ("", "  processes (setcap cap_perfmon+ep)"),
+    ("Watts", "CPU packages; needs cap_perfmon"),
+    ("Battery", "+ charging, - discharging"),
 ];
 
 pub fn draw(view: &View, dialog: &Dialog, buf: &mut Buffer) {
     match dialog {
         Dialog::Help { offset } => help(view, *offset, buf),
+        Dialog::Details { offset } => {
+            if let Some(open) = &view.app.details {
+                details(view, open, *offset, buf);
+            }
+        }
+        Dialog::Options { selected } => options(view, *selected, buf),
         Dialog::Signals { target, selected } => signals(view, target, *selected, buf),
         Dialog::Confirm {
             target,
@@ -54,7 +76,15 @@ fn window(view: &View, title: &str, width: u16, lines: usize, buf: &mut Buffer) 
         .area
         .centered(Constraint::Max(width), Constraint::Max(height));
     Clear.render(area, buf);
-    frame(title, Line::default(), true, view.theme, area, buf)
+    buf.set_style(area, view.theme.base);
+    frame(
+        title,
+        Line::default(),
+        view.theme.key,
+        view.theme,
+        area,
+        buf,
+    )
 }
 
 fn help(view: &View, offset: usize, buf: &mut Buffer) {
@@ -65,6 +95,180 @@ fn help(view: &View, offset: usize, buf: &mut Buffer) {
             Span::styled(format!("{key:<26}"), view.theme.key),
             (*text).into(),
         ]);
+        line.render(row, buf);
+    }
+}
+
+/// Keeps a window from scrolling beyond its end.
+pub fn limit(app: &mut App, screen: Rect) {
+    let height = usize::from(screen.height.saturating_sub(2));
+    match &mut app.dialog {
+        Some(Dialog::Help { offset }) => {
+            *offset = (*offset).min(HELP.len().saturating_sub(height));
+        }
+        Some(Dialog::Details { offset }) => {
+            let width = usize::from(screen.width.saturating_sub(4)).min(DETAILS_WIDTH.into());
+            let command = app
+                .details
+                .as_ref()
+                .map_or(0, |open| command(open, width).len());
+            let facts = usize::from(DETAILS_GRAPH) + FACTS;
+            *offset = (*offset).min(command.saturating_sub(height.saturating_sub(facts).max(1)));
+        }
+        _ => {}
+    }
+}
+
+/// Lines above the command, without the graph.
+const FACTS: usize = 9;
+
+fn facts(view: &View, open: &Details, width: usize) -> [Line<'static>; FACTS] {
+    let (theme, process) = (view.theme, &open.process);
+    let data = open.data.as_ref();
+    let bytes = |value: Option<u64>| optional(value, size);
+    let rate =
+        |value: Option<f64>| optional(value, |rate| format!("{}/s", super::format::bytes(rate)));
+    // Pairs of a name and a value.
+    let line = |parts: &[(&'static str, String)]| {
+        let mut line = Line::default();
+        for (name, value) in parts {
+            line.push_span(Span::styled(format!("{name} "), theme.dim));
+            line.push_span(format!("{value}  "));
+        }
+        line
+    };
+    let long = |name: &'static str, value: Option<String>| {
+        let value = optional(value, |value| value);
+        line(&[(name, fit(&value, width.saturating_sub(name.len() + 1)))])
+    };
+    let state = if open.ended {
+        "ended"
+    } else {
+        state(process.state)
+    };
+    let cpu = process.cpu.unwrap_or(0.0);
+    [
+        line(&[
+            ("PID", process.id.pid.to_string()),
+            ("parent", process.parent.to_string()),
+            ("user", process.user.to_string()),
+            ("nice", process.nice.to_string()),
+            ("state", state.into()),
+        ]),
+        Line::from(vec![
+            Span::styled("CPU ", theme.dim),
+            Span::styled(percent(process.cpu), theme.percent(Metric::Cpu, cpu)),
+            Span::styled("  CPU time ", theme.dim),
+            duration(process.cpu_time).into(),
+            Span::styled("  running for ", theme.dim),
+            optional(process.age, span).into(),
+        ]),
+        line(&[
+            ("memory", size(process.memory)),
+            ("own share", bytes(data.and_then(|data| data.proportional))),
+            ("swap", bytes(data.and_then(|data| data.swap))),
+        ]),
+        line(&[
+            ("read", rate(data.and_then(|data| data.read_rate))),
+            ("write", rate(data.and_then(|data| data.write_rate))),
+            ("total read", bytes(data.and_then(|data| data.read_total))),
+            ("written", bytes(data.and_then(|data| data.written_total))),
+        ]),
+        line(&[
+            (
+                "threads",
+                optional(data.and_then(|data| data.threads), |n| n.to_string()),
+            ),
+            (
+                "open files",
+                optional(data.and_then(|data| data.files), |n| n.to_string()),
+            ),
+        ]),
+        long("program", data.and_then(|data| data.executable.clone())),
+        long("cgroup", data.and_then(|data| data.cgroup.clone())),
+        Line::default(),
+        Line::styled("COMMAND", theme.title),
+    ]
+}
+
+fn state(letter: char) -> &'static str {
+    match letter {
+        'R' => "running",
+        'S' => "sleeping",
+        'D' => "waiting for a device",
+        'Z' => "ended, waiting for its parent",
+        'T' | 't' => "stopped",
+        'I' => "idle",
+        _ => "unknown",
+    }
+}
+
+fn command(open: &Details, width: usize) -> Vec<String> {
+    let full = open.data.as_ref().map(|data| &*data.command);
+    match full.unwrap_or(&open.process.command) {
+        "" => vec!["(none)".into()],
+        text => wrap(text, width),
+    }
+}
+
+fn details(view: &View, open: &Details, offset: usize, buf: &mut Buffer) {
+    let width = usize::from(buf.area.width.saturating_sub(4)).min(DETAILS_WIDTH.into());
+    let command = command(open, width);
+    let lines = FACTS + usize::from(DETAILS_GRAPH) + command.len();
+    let title = format!("{} (PID {})", open.target.name, open.target.id.pid);
+    let mut inner = window(view, &title, DETAILS_WIDTH + 4, lines, buf);
+    let graph_height = DETAILS_GRAPH.min(inner.height / 4);
+    let points = open.cpu.iter().map(|cpu| {
+        let cpu = (*cpu)?;
+        Some(Point::percent(view.theme, Metric::Cpu, cpu))
+    });
+    let top = Rect {
+        height: graph_height,
+        ..inner
+    };
+    graph(points, view.symbols, top, buf);
+    inner.y += graph_height;
+    inner.height -= graph_height;
+    let rows = usize::from(inner.height).saturating_sub(FACTS);
+    let offset = offset.min(command.len().saturating_sub(rows));
+    let mut facts = facts(view, open, width);
+    if command.len() > rows && rows > 0 {
+        let note = format!("  {}-{}/{}", offset + 1, offset + rows, command.len());
+        facts[FACTS - 1].push_span(Span::styled(note, view.theme.dim));
+    }
+    let text = command.into_iter().skip(offset).map(Line::from);
+    for (row, line) in inner.rows().zip(facts.into_iter().chain(text)) {
+        line.render(row, buf);
+    }
+}
+
+fn options(view: &View, selected: usize, buf: &mut Buffer) {
+    let (app, theme) = (view.app, view.theme);
+    let inner = window(view, "OPTIONS", 64, Setting::ALL.len() + 3, buf);
+    let settings = app.settings();
+    let unsaved = app.unsaved();
+    let height = usize::from(inner.height).max(1);
+    let offset = (selected + 1).saturating_sub(height);
+    for (row, (index, setting)) in inner
+        .rows()
+        .zip(Setting::ALL.iter().enumerate().skip(offset))
+    {
+        let mark = if unsaved.contains(setting) { "*" } else { " " };
+        let line = Line::from(vec![
+            Span::styled(format!("{mark}{:<18}", setting.key()), theme.key),
+            format!("< {} >", fit(&setting.text(&settings), 32)).into(),
+        ]);
+        line.render(row, buf);
+        if index == selected {
+            buf.set_style(row, theme.selected);
+        }
+    }
+    let notes = [
+        Line::styled(Setting::ALL[selected].meaning(), theme.dim),
+        Line::styled("Left Right change   s save (*)   Esc close", theme.dim),
+    ];
+    let below = inner.rows().skip(Setting::ALL.len() + 1);
+    for (row, line) in below.zip(notes) {
         line.render(row, buf);
     }
 }

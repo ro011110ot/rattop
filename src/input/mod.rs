@@ -4,7 +4,8 @@ use ratatui::crossterm::event::{
     Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 
-use crate::app::{Action, Mode, Panel};
+use crate::app::{Action, Mode};
+use crate::model::Panel;
 use crate::ui::{Areas, Hit};
 
 const WHEEL: isize = 3;
@@ -45,6 +46,26 @@ fn key_action(key: KeyEvent, mode: Mode) -> Option<Action> {
             KeyCode::Char('?') => Some(Action::Help),
             _ => None,
         },
+        Mode::Details => match key.code {
+            KeyCode::Up | KeyCode::Char('k') => Some(Action::Move(-1)),
+            KeyCode::Down | KeyCode::Char('j') => Some(Action::Move(1)),
+            KeyCode::PageUp => Some(Action::Page(-1)),
+            KeyCode::PageDown => Some(Action::Page(1)),
+            KeyCode::Char('x') => Some(Action::ChooseSignal),
+            KeyCode::Char('F') => Some(Action::Follow),
+            KeyCode::Char(' ') => Some(Action::Pause),
+            KeyCode::Enter | KeyCode::Esc | KeyCode::Char('q') => Some(Action::Cancel),
+            _ => None,
+        },
+        Mode::Options => match key.code {
+            KeyCode::Up | KeyCode::Char('k') => Some(Action::Move(-1)),
+            KeyCode::Down | KeyCode::Char('j') => Some(Action::Move(1)),
+            KeyCode::Left | KeyCode::Char('h') => Some(Action::Change(-1)),
+            KeyCode::Right | KeyCode::Char('l' | ' ') | KeyCode::Enter => Some(Action::Change(1)),
+            KeyCode::Char('s') => Some(Action::Save),
+            KeyCode::Esc | KeyCode::Char('q' | 'o') => Some(Action::Cancel),
+            _ => None,
+        },
         Mode::Confirm => match key.code {
             KeyCode::Char('y') => Some(Action::Answer(true)),
             KeyCode::Char('n') => Some(Action::Answer(false)),
@@ -78,6 +99,17 @@ fn normal(code: KeyCode) -> Option<Action> {
         KeyCode::Char('/' | 'f') => Action::EditFilter,
         KeyCode::Delete => Action::ClearFilter,
         KeyCode::Char('x') => Action::ChooseSignal,
+        KeyCode::Enter => Action::Details,
+        KeyCode::Char('F') => Action::Follow,
+        KeyCode::Char(' ') => Action::Pause,
+        KeyCode::Char('o') => Action::Options,
+        KeyCode::Char('p') => Action::Preset(1),
+        KeyCode::Char('P') => Action::Preset(-1),
+        KeyCode::Char('+') => Action::Interval(1),
+        KeyCode::Char('-') => Action::Interval(-1),
+        KeyCode::Char(digit @ '1'..='6') => {
+            Action::TogglePanel(Panel::ALL[digit as usize - '1' as usize])
+        }
         KeyCode::Esc => Action::Cancel,
         _ => return None,
     })
@@ -133,6 +165,8 @@ mod tests {
             Mode::Normal,
             Mode::Filter,
             Mode::Help,
+            Mode::Details,
+            Mode::Options,
             Mode::Signals,
             Mode::Confirm,
         ] {

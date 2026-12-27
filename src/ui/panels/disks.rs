@@ -3,10 +3,10 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 
 use super::{info, lines, window};
-use crate::app::Panel;
-use crate::model::{Disk, Filesystem, Snapshot};
+use crate::model::{Disk, Filesystem, Panel, Snapshot};
 use crate::theme::Metric;
 use crate::ui::View;
+use crate::ui::areas::is_compact;
 use crate::ui::format::{bytes, fit, optional, percent, size};
 use crate::ui::widgets::{frame, meter};
 
@@ -58,13 +58,13 @@ pub fn entries(snapshot: &Snapshot, compact: bool) -> Vec<Entry<'_>> {
 pub fn draw(view: &View, area: Rect, buf: &mut Buffer) {
     let app = view.app;
     let snapshot = &app.snapshot;
-    let compact = area.width < 44;
+    let compact = is_compact(area);
     let entries = entries(snapshot, compact);
     let height = usize::from(area.height.saturating_sub(2));
     let (offset, position) = window(entries.len(), height, app.disk_offset);
     let note = info(vec![view.age(&snapshot.disks), position.map(Into::into)]);
-    let focused = app.focus == Panel::Disks;
-    let inner = frame("DISK", note, focused, view.theme, area, buf);
+    let border = view.border(Panel::Disks, view.theme.borders.memory);
+    let inner = frame("DISK", note, border, view.theme, area, buf);
     let width = usize::from(inner.width);
     let text = entries[offset..]
         .iter()

@@ -1,9 +1,15 @@
 //! Colors. One shared function turns a percentage into a color for every metric.
 
+mod file;
+
 use std::ffi::OsStr;
 
 use ratatui::crossterm::style::{available_color_count, force_color_output};
 use ratatui::style::{Color, Modifier, Style};
+
+pub use file::{Palette, load, names};
+
+pub type Rgb = (u8, u8, u8);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Depth {
@@ -23,6 +29,8 @@ pub fn depth(chosen: Option<Depth>, no_color: Option<&OsStr>) -> Depth {
     if no_color.is_some_and(|value| !value.is_empty()) {
         return Depth::None;
     }
+    // The options menu can come back from "never".
+    force_color_output(true);
     match available_color_count() {
         u16::MAX => Depth::TrueColor,
         256 => Depth::Ansi256,
@@ -44,7 +52,7 @@ pub enum Metric {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stop {
     pub percent: f64,
-    pub color: (u8, u8, u8),
+    pub color: Rgb,
 }
 
 /// At least one stop, sorted by percent.
@@ -98,18 +106,26 @@ impl Gradient {
     }
 }
 
-fn mix(a: (u8, u8, u8), b: (u8, u8, u8), part: f64) -> (u8, u8, u8) {
+pub fn mix(a: Rgb, b: Rgb, part: f64) -> Rgb {
     let one = |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * part).round() as u8;
     (one(a.0, b.0), one(a.1, b.1), one(a.2, b.2))
 }
 
-fn distance(a: (u8, u8, u8), b: (u8, u8, u8)) -> u32 {
+fn distance(a: Rgb, b: Rgb) -> u32 {
     let one = |a: u8, b: u8| u32::from(a.abs_diff(b)).pow(2);
     one(a.0, b.0) + one(a.1, b.1) + one(a.2, b.2)
 }
 
+/// `#RRGGBB`
+pub fn parse_color(text: &str) -> Option<Rgb> {
+    let hex = text.strip_prefix('#').filter(|hex| hex.len() == 6)?;
+    let value = u32::from_str_radix(hex, 16).ok()?;
+    let [_, red, green, blue] = value.to_be_bytes();
+    Some((red, green, blue))
+}
+
 /// Nearest color of the 6x6x6 cube or the grey ramp.
-fn ansi256(color: (u8, u8, u8)) -> u8 {
+fn ansi256(color: Rgb) -> u8 {
     const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
     let nearest = |value: u8| (0..6_u8).min_by_key(|&i| LEVELS[usize::from(i)].abs_diff(value));
     let level = |value| nearest(value).unwrap_or(0);
@@ -126,8 +142,8 @@ fn ansi256(color: (u8, u8, u8)) -> u8 {
 }
 
 /// Orange has no counterpart; light red keeps it apart from yellow and red.
-fn ansi16(color: (u8, u8, u8)) -> Color {
-    const COLORS: [((u8, u8, u8), Color); 9] = [
+fn ansi16(color: Rgb) -> Color {
+    const COLORS: [(Rgb, Color); 9] = [
         ((78, 194, 78), Color::Green),
         ((230, 208, 60), Color::Yellow),
         ((240, 140, 40), Color::LightRed),
@@ -146,12 +162,23 @@ fn ansi16(color: (u8, u8, u8)) -> Color {
 pub struct Theme {
     pub depth: Depth,
     pub gradients: Gradients,
+    /// Everything without a style of its own.
+    pub base: Style,
     pub title: Style,
-    pub border: Style,
+    pub borders: Borders,
     pub dim: Style,
     pub key: Style,
     pub selected: Style,
     pub warning: Style,
+}
+
+/// btop themes have a color for each kind of panel.
+#[derive(Clone, Copy, Debug)]
+pub struct Borders {
+    pub cpu: Style,
+    pub memory: Style,
+    pub network: Style,
+    pub processes: Style,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -166,23 +193,62 @@ pub struct Gradients {
 }
 
 impl Theme {
-    pub fn new(depth: Depth, gradients: Gradients) -> Self {
-        let bold = Style::new().add_modifier(Modifier::BOLD);
-        let color = |rgb: (u8, u8, u8), ansi: Color| match depth {
-            Depth::None => Style::new(),
-            Depth::Ansi16 => Style::new().fg(ansi),
-            Depth::Ansi256 => Style::new().fg(Color::Indexed(ansi256(rgb))),
-            Depth::TrueColor => Style::new().fg(Color::Rgb(rgb.0, rgb.1, rgb.2)),
+    /// `background` decides whether the background color of the palette is used.
+    pub fn new(depth: Depth, palette: &Palette, gradients: Gradients, background: bool) -> Self {
+        let color = |rgb: Rgb| match depth {
+            Depth::None => Color::Reset,
+            Depth::Ansi16 => ansi16(rgb),
+            Depth::Ansi256 => Color::Indexed(ansi256(rgb)),
+            Depth::TrueColor => Color::Rgb(rgb.0, rgb.1, rgb.2),
         };
+        // Without color, no cell may have one, or bold and reversed text would be lost.
+        let foreground = |rgb: Rgb| match depth {
+            Depth::None => Style::new(),
+            _ => Style::new().fg(color(rgb)),
+        };
+        let style = |name: &str, default: Rgb, ansi: Color| match palette.get(name) {
+            Some(rgb) => foreground(rgb),
+            None if depth == Depth::Ansi16 => Style::new().fg(ansi),
+            None => foreground(default),
+        };
+        let mut base = palette.get("main_fg").map_or(Style::new(), foreground);
+        if let Some(rgb) = palette
+            .get("main_bg")
+            .filter(|_| background && depth != Depth::None)
+        {
+            base = base.bg(color(rgb));
+        }
+        // Derived from the text color, so that its contrast is similar in all themes.
+        let dim = palette.get("main_fg").map_or_else(
+            || style("", (0x8c, 0x94, 0xa4), Color::Gray),
+            |text| {
+                let dark = palette.get("main_bg").unwrap_or((0, 0, 0));
+                foreground(mix(text, dark, 0.35))
+            },
+        );
+        let selected = match (palette.get("selected_fg"), palette.get("selected_bg")) {
+            (Some(text), Some(back)) if !matches!(depth, Depth::None | Depth::Ansi16) => {
+                foreground(text).bg(color(back))
+            }
+            _ => Style::new().add_modifier(Modifier::REVERSED),
+        };
+        let border = |name: &str| style(name, (0x5a, 0x64, 0x78), Color::DarkGray);
+        let bold = |style: Style| style.add_modifier(Modifier::BOLD);
         Self {
             depth,
             gradients,
-            title: bold,
-            border: color((0x5a, 0x64, 0x78), Color::DarkGray),
-            dim: color((0x8c, 0x94, 0xa4), Color::Gray),
-            key: color((0x64, 0xb4, 0xf0), Color::Cyan).add_modifier(Modifier::BOLD),
-            selected: Style::new().add_modifier(Modifier::REVERSED),
-            warning: color((0xf0, 0x8c, 0x28), Color::Yellow).add_modifier(Modifier::BOLD),
+            base,
+            title: bold(palette.get("title").map_or(Style::new(), foreground)),
+            borders: Borders {
+                cpu: border("cpu_box"),
+                memory: border("mem_box"),
+                network: border("net_box"),
+                processes: border("proc_box"),
+            },
+            dim,
+            key: bold(style("hi_fg", (0x64, 0xb4, 0xf0), Color::Cyan)),
+            selected,
+            warning: bold(style("", (0xf0, 0x8c, 0x28), Color::Yellow)),
         }
     }
 
@@ -241,11 +307,31 @@ mod tests {
 
     #[test]
     fn no_color_means_no_color_at_all() {
-        let theme = Theme::new(Depth::None, Gradients::default());
-        for style in [theme.key, theme.dim, theme.percent(Metric::Cpu, 99.0)] {
+        let palette = Palette::parse(
+            "theme[main_fg]=\"#ffffff\"\ntheme[main_bg]=\"#000000\"\n\
+             theme[selected_bg]=\"#333333\"\ntheme[selected_fg]=\"#ffffff\"\n",
+        );
+        let theme = Theme::new(Depth::None, &palette, palette.gradients(), true);
+        for style in [
+            theme.base,
+            theme.selected,
+            theme.title,
+            theme.key,
+            theme.dim,
+            theme.percent(Metric::Cpu, 99.0),
+        ] {
             assert_eq!((style.fg, style.bg), (None, None));
         }
         assert_eq!(depth(None, Some(OsStr::new("1"))), Depth::None);
+    }
+
+    #[test]
+    fn background_is_optional() {
+        let palette = Palette::parse("theme[main_bg]=\"#101010\"");
+        let theme =
+            |background| Theme::new(Depth::TrueColor, &palette, Gradients::default(), background);
+        assert_eq!(theme(true).base.bg, Some(Color::Rgb(16, 16, 16)));
+        assert_eq!(theme(false).base.bg, None);
     }
 
     #[test]

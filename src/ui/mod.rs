@@ -13,11 +13,12 @@ use std::time::Instant;
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 
 use crate::app::{App, Mode};
-use crate::model::Sample;
+use crate::model::{Battery, BatteryState, Panel, Sample};
 use crate::theme::Theme;
 
 pub use areas::{Areas, Hit};
@@ -35,16 +36,25 @@ impl View<'_> {
     /// A note for the title if a collector has stopped sending.
     fn age<T>(&self, sample: &Sample<T>) -> Option<Span<'static>> {
         let age = self.now.saturating_duration_since(sample.at()?);
-        let limit = self.app.interval * 4 + std::time::Duration::from_secs(6);
+        let limit = self.app.interval() * 4 + std::time::Duration::from_secs(6);
         (age > limit).then(|| {
             let text = format!("{} s old", age.as_secs());
             Span::styled(text, self.theme.warning)
         })
     }
+
+    fn border(&self, panel: Panel, normal: Style) -> Style {
+        if self.app.focus == panel {
+            self.theme.key
+        } else {
+            normal
+        }
+    }
 }
 
 pub fn draw(frame: &mut Frame, areas: &Areas, view: &View) {
     let buf = frame.buffer_mut();
+    buf.set_style(buf.area, view.theme.base);
     header(view, areas.header, buf);
     if let Some(area) = areas.cpu {
         panels::cpu::draw(view, area, buf);
@@ -61,7 +71,9 @@ pub fn draw(frame: &mut Frame, areas: &Areas, view: &View) {
     if let Some(area) = areas.gpu {
         panels::gpu::draw(view, area, buf);
     }
-    panels::processes::draw(view, areas, buf);
+    if !areas.processes.is_empty() {
+        panels::processes::draw(view, areas, buf);
+    }
     footer(view, areas.footer, buf);
     if let Some(dialog) = &view.app.dialog {
         popup::draw(view, dialog, buf);
@@ -70,25 +82,70 @@ pub fn draw(frame: &mut Frame, areas: &Areas, view: &View) {
 
 fn header(view: &View, area: Rect, buf: &mut Buffer) {
     let (app, theme) = (view.app, view.theme);
+    let snapshot = &app.snapshot;
     let mut line = Line::from(vec![
         Span::styled("rsTOP", theme.key),
         format!("  {}", app.host).into(),
     ]);
-    let cpu = app.snapshot.cpu.get();
+    let interval = format!("{:.1}s", app.interval().as_secs_f64());
+    let interval = Line::styled(interval, theme.dim);
+    let room = usize::from(area.width).saturating_sub(interval.width() + 2);
+    // Most important first. What does not fit is left out.
+    let mut add = |part: Vec<Span<'static>>| {
+        let width: usize = part.iter().map(Span::width).sum();
+        if line.width() + 2 + width <= room {
+            line.push_span("  ");
+            line.extend(part);
+        }
+    };
+    if app.paused_since().is_some() {
+        add(vec![Span::styled("PAUSED", theme.warning)]);
+    }
+    let cpu = snapshot.cpu.get();
     if let Some([one, five, fifteen]) = cpu.and_then(|cpu| cpu.load) {
-        line.push_span(Span::styled("  load ", theme.dim));
-        line.push_span(format!("{one:.2} {five:.2} {fifteen:.2}"));
+        let text = format!("{one:.2} {five:.2} {fifteen:.2}");
+        add(vec![Span::styled("load ", theme.dim), text.into()]);
     }
-    if let Some(processes) = app.snapshot.processes.get() {
-        line.push_span(Span::styled("  procs ", theme.dim));
-        line.push_span(processes.len().to_string());
+    if let Some(battery) = snapshot.battery.get() {
+        add(self::battery(view, battery));
     }
-    let interval = Line::styled(format!("{:.1}s", app.interval.as_secs_f64()), theme.dim);
-    let fits = line.width() + interval.width() + 2 <= usize::from(area.width);
+    if let Some(processes) = snapshot.processes.get() {
+        let count = processes.len().to_string();
+        add(vec![Span::styled("procs ", theme.dim), count.into()]);
+    }
+    if let Some(uptime) = cpu.and_then(|cpu| cpu.uptime) {
+        let text = format::span(uptime);
+        add(vec![Span::styled("up ", theme.dim), text.into()]);
+    }
+    let fits = line.width() <= room;
     line.render(area, buf);
     if fits {
         interval.right_aligned().render(area, buf);
     }
+}
+
+/// `bat 87% -12.3W 2h 10m`
+fn battery(view: &View, battery: &Battery) -> Vec<Span<'static>> {
+    let theme = view.theme;
+    let sign = match battery.state {
+        BatteryState::Discharging => "-",
+        BatteryState::Charging => "+",
+        BatteryState::Idle => "",
+    };
+    let is_low = battery.percent.is_some_and(|percent| percent <= 20.0);
+    let style = if is_low && battery.state == BatteryState::Discharging {
+        theme.warning
+    } else {
+        Style::new()
+    };
+    let mut text = format::percent(battery.percent).trim_start().to_owned();
+    if let Some(watts) = battery.watts {
+        text.push_str(&format!(" {sign}{watts:.1}W"));
+    }
+    if let Some(seconds) = battery.seconds {
+        text.push_str(&format!(" {}", format::span(seconds)));
+    }
+    vec![Span::styled("bat ", theme.dim), Span::styled(text, style)]
 }
 
 fn footer(view: &View, area: Rect, buf: &mut Buffer) {
@@ -119,6 +176,10 @@ fn footer(view: &View, area: Rect, buf: &mut Buffer) {
         };
         return Line::styled(message.text.clone(), style).render(area, buf);
     }
+    if app.mode() == Mode::Details {
+        let hints = "Up Down scroll  x signal  F follow  Space pause  Esc close";
+        return Line::styled(hints, theme.dim).render(area, buf);
+    }
     let hints = [
         ("?", "help"),
         ("/", "filter"),
@@ -128,6 +189,11 @@ fn footer(view: &View, area: Rect, buf: &mut Buffer) {
         ("x", "signal"),
         ("Tab", "panel"),
         ("q", "quit"),
+        ("Enter", "details"),
+        ("Space", "pause"),
+        ("o", "options"),
+        ("p", "preset"),
+        ("F", "follow"),
     ];
     let mut line = Line::default();
     for (key, text) in hints {

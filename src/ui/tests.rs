@@ -5,11 +5,11 @@ use ratatui::backend::TestBackend;
 use ratatui::style::Color;
 
 use super::*;
-use crate::app::{Action, Panel, SortKey};
+use crate::app::{Action, SortKey};
 use crate::collect::{Source, Update};
 use crate::config::Config;
 use crate::model::*;
-use crate::theme::{Depth, Gradients};
+use crate::theme::{Depth, Gradients, Palette};
 
 const GIB: u64 = 1 << 30;
 
@@ -36,6 +36,8 @@ fn cpu(step: usize) -> Cpu {
         cores: (0..4).map(core).collect(),
         mhz: Some(2400),
         load: Some([0.82, 0.64, 0.51]),
+        watts: Some(6.4),
+        uptime: Some(400_000.0),
     }
 }
 
@@ -157,6 +159,7 @@ fn processes() -> Vec<Process> {
                 nice: 0,
                 cpu: Some(cpu),
                 cpu_time: cpu * 97.0,
+                age: Some(cpu * 5000.0),
                 memory: mib << 20,
             }
         };
@@ -186,8 +189,14 @@ fn gpu() -> Gpu {
     }
 }
 
+fn new_app(host: &str) -> App {
+    let config = Config::default();
+    let settings = config.settings.clone();
+    App::new(host.into(), config, settings, vec!["default".into()])
+}
+
 fn app(now: Instant) -> App {
-    let mut app = App::new("testhost".into(), Duration::from_secs(1), Config::default());
+    let mut app = new_app("testhost");
     let warm = |celsius| Temperature {
         celsius,
         critical: Some(100.0),
@@ -196,8 +205,21 @@ fn app(now: Instant) -> App {
     let sensors = Sensors {
         package: Some(warm(54.0)),
         cores: [(core(0), warm(51.0)), (core(1), warm(53.0))].into(),
+        fans: vec![Fan {
+            name: String::new(),
+            rpm: 2900,
+        }],
     };
-    app.apply(Update::Sensors(Sample::new(now, Some(sensors))));
+    let battery = Battery {
+        percent: Some(87.0),
+        state: BatteryState::Discharging,
+        watts: Some(12.3),
+        seconds: Some(7800.0),
+    };
+    app.apply(Update::Sensors {
+        sensors: Sample::new(now, Some(sensors)),
+        battery: Sample::new(now, Some(battery)),
+    });
     app.apply(Update::Gpus(Sample::new(now, Some(vec![gpu()]))));
     app.apply(Update::Filesystems(Sample::new(now, Some(filesystems()))));
     for step in 0..60 {
@@ -214,13 +236,12 @@ fn render(
     depth: Depth,
     now: Instant,
 ) -> Terminal<TestBackend> {
-    let theme = Theme::new(depth, Gradients::default());
+    let theme = Theme::new(depth, &Palette::default(), Gradients::default(), true);
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     terminal
         .draw(|frame| {
             let areas = Areas::new(frame.area(), app);
-            app.processes
-                .set_height(usize::from(areas.process_rows().height));
+            areas.limit(app);
             let view = View {
                 app,
                 theme: &theme,
@@ -282,15 +303,139 @@ fn question_shows_name_and_pid() {
     }
 }
 
+fn open_details(app: &mut App, now: Instant) {
+    app.update(Action::Move(1), now);
+    app.update(Action::Details, now);
+    let id = app.watched().unwrap();
+    app.apply(Update::Details(Box::new(ProcessDetails {
+        id,
+        command: format!(
+            "/usr/lib/firefox/firefox {}",
+            "--long-option=value ".repeat(60)
+        ),
+        threads: Some(88),
+        swap: Some(0),
+        proportional: Some(5 * GIB),
+        read_rate: Some(2_100_000.0),
+        write_rate: None,
+        read_total: Some(3 * GIB),
+        written_total: Some(GIB),
+        files: Some(312),
+        executable: Some("/usr/lib/firefox/firefox".into()),
+        cgroup: Some("/user.slice/app-firefox.scope".into()),
+    })));
+}
+
+#[test]
+fn details() {
+    let now = Instant::now();
+    let mut app = app(now);
+    open_details(&mut app, now);
+    insta::assert_snapshot!(text(&mut app, 120, 40, now));
+}
+
+#[test]
+fn details_scroll_to_the_end_and_back() {
+    let now = Instant::now();
+    let mut app = app(now);
+    open_details(&mut app, now);
+    let first = text(&mut app, 80, 24, now);
+    app.update(Action::Page(99), now);
+    let end = text(&mut app, 80, 24, now);
+    assert_ne!(first, end);
+    // One step back is visible at once, because the offset stops at the end.
+    app.update(Action::Move(-1), now);
+    assert_ne!(text(&mut app, 80, 24, now), end);
+}
+
+#[test]
+fn end_of_the_followed_process_is_always_visible() {
+    let now = Instant::now();
+    let mut app = app(now);
+    app.update(Action::Move(1), now);
+    app.update(Action::Follow, now);
+    app.update(Action::EditFilter, now);
+    for c in "a filter that is long".chars() {
+        app.update(Action::Type(c), now);
+    }
+    app.update(Action::Accept, now);
+    app.apply(Update::Processes(Sample::new(now, Some(Vec::new()))));
+    let mut rest = processes();
+    rest.retain(|process| process.id.pid != 4101);
+    app.apply(Update::Processes(Sample::new(now, Some(rest))));
+    assert!(text(&mut app, 80, 24, now).contains("firefox (PID 4101) has ended"));
+}
+
+#[test]
+fn options() {
+    let now = Instant::now();
+    let mut app = app(now);
+    for action in [Action::Options, Action::Change(1), Action::Move(1)] {
+        app.update(action, now);
+    }
+    insta::assert_snapshot!(text(&mut app, 80, 24, now));
+}
+
+#[test]
+fn system_preset_without_processes() {
+    let now = Instant::now();
+    let mut app = app(now);
+    app.update(Action::Preset(-1), now);
+    insta::assert_snapshot!(text(&mut app, 120, 40, now));
+    assert!(!text(&mut app, 400, 60, now).contains("PROCESSES"));
+}
+
+#[test]
+fn pause_is_visible_and_nothing_gets_old() {
+    let now = Instant::now();
+    let mut app = app(now);
+    app.update(Action::Pause, now);
+    let later = app.paused_since().unwrap();
+    let screen = text(&mut app, 80, 24, later);
+    assert!(screen.contains("PAUSED") && !screen.contains("s old"));
+}
+
+/// Every combination of panels in every layout.
+#[test]
+fn hidden_panels_leave_no_hole_and_no_panic() {
+    let now = Instant::now();
+    for hidden in 0..63_usize {
+        let mut app = app(now);
+        for (bit, panel) in Panel::ALL.into_iter().enumerate() {
+            if hidden & (1 << bit) != 0 {
+                app.update(Action::TogglePanel(panel), now);
+            }
+        }
+        for (width, height) in [(1, 1), (30, 8), (50, 20), (80, 24), (120, 40), (300, 50)] {
+            let areas = Areas::new(Rect::new(0, 0, width, height), &app);
+            let panels = [
+                areas.cpu,
+                areas.memory,
+                areas.disks,
+                areas.network,
+                areas.gpu,
+            ];
+            let used: u32 = panels.iter().flatten().map(|area| area.area()).sum();
+            let body = u32::from(width) * u32::from(height.saturating_sub(2));
+            let text = format!("hidden {hidden:06b} at {width}x{height}");
+            assert_eq!(used + areas.processes.area(), body, "{text}");
+            render(&mut app, width, height, Depth::TrueColor, now);
+        }
+    }
+}
+
 /// A server without sensors, GPU, disks and with a collector that has crashed.
 #[test]
 fn missing_sources_disappear() {
     let now = Instant::now();
     let mut app = app(now);
-    app.apply(Update::Sensors(Sample::Unavailable));
+    app.apply(Update::Sensors {
+        sensors: Sample::Unavailable,
+        battery: Sample::Unavailable,
+    });
     app.apply(Update::Gpus(Sample::Unavailable));
     let screen = text(&mut app, 120, 40, now);
-    assert!(!screen.contains("GPU") && !screen.contains("°C"));
+    assert!(!screen.contains("GPU") && !screen.contains("°C") && !screen.contains("bat "));
     assert!(screen.contains("NET"));
     app.apply(Update::Failed(Source::System));
     let screen = text(&mut app, 120, 40, now);
@@ -348,7 +493,7 @@ fn without_color_there_is_none() {
 fn no_size_leads_to_a_panic() {
     let now = Instant::now();
     let mut full = app(now);
-    let mut empty = App::new(String::new(), Duration::from_secs(1), Config::default());
+    let mut empty = new_app("");
     let heights = [1, 2, 3, 5, 8, 9, 10, 13, 14, 16, 20, 24, 31, 32, 45];
     let widths = [
         1, 2, 5, 20, 39, 40, 59, 60, 61, 80, 109, 110, 150, 239, 240, 400,
@@ -358,6 +503,13 @@ fn no_size_leads_to_a_panic() {
             for app in [&mut full, &mut empty] {
                 render(app, width, height, Depth::Ansi16, now);
                 app.update(Action::Help, now);
+                render(app, width, height, Depth::Ansi256, now);
+                app.update(Action::Cancel, now);
+                app.update(Action::Options, now);
+                render(app, width, height, Depth::Ansi256, now);
+                app.update(Action::Cancel, now);
+                app.update(Action::Move(1), now);
+                app.update(Action::Details, now);
                 render(app, width, height, Depth::Ansi256, now);
                 app.update(Action::Cancel, now);
             }

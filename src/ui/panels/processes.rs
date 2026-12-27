@@ -4,9 +4,9 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 
-use super::{info, window};
-use crate::app::{Panel, SortKey};
-use crate::model::Process;
+use super::{info_within, window};
+use crate::app::SortKey;
+use crate::model::{Panel, Process};
 use crate::theme::Metric;
 use crate::ui::format::{duration, fit, optional, size};
 use crate::ui::widgets::frame;
@@ -79,14 +79,23 @@ pub fn draw(view: &View, areas: &Areas, buf: &mut Buffer) {
             )
         });
         let direction = if list.is_descending() { "▼" } else { "▲" };
-        let note = info(vec![
+        let parts = vec![
             view.age(&app.snapshot.processes),
+            list.followed().map(|followed| {
+                let text = match followed.ended {
+                    true => format!("{} (PID {}) has ended", followed.name, followed.id.pid),
+                    false => format!("following {}", followed.name),
+                };
+                Span::styled(text, view.theme.warning)
+            }),
             filter,
             Some(format!("{}{direction}", list.sort.label()).into()),
             position.map(Into::into),
-        ]);
-        let focused = app.focus == Panel::Processes;
-        frame("PROCESSES", note, focused, view.theme, areas.processes, buf);
+        ];
+        let room = usize::from(areas.processes.width).saturating_sub(17);
+        let note = info_within(parts, room);
+        let border = view.border(Panel::Processes, view.theme.borders.processes);
+        frame("PROCESSES", note, border, view.theme, areas.processes, buf);
     }
     let columns = areas.columns();
     let inner = areas.process_inner();

@@ -3,8 +3,8 @@ use std::path::Path;
 use std::time::Instant;
 
 use super::rate::Now;
-use super::{Collector, Roots, Update, list, read_number, read_text};
-use crate::model::{CoreLocation, Sample, Sensors, Temperature};
+use super::{Collector, Roots, Update, battery, list, read_number, read_text};
+use crate::model::{CoreLocation, Fan, Sample, Sensors, Temperature};
 
 /// hwmon drivers that measure the CPU.
 const CPU_DRIVERS: [&str; 5] = [
@@ -33,6 +33,7 @@ impl SensorCollector {
         for chip in list(&hwmon) {
             let path = hwmon.join(chip);
             let driver = read_text(path.join("name")).unwrap_or_default();
+            read_fans(&path, &mut sensors);
             if CPU_DRIVERS.contains(&driver.as_str()) {
                 read_chip(&path, &mut sensors);
             }
@@ -40,7 +41,8 @@ impl SensorCollector {
         if sensors.package.is_none() {
             sensors.package = self.thermal_zone();
         }
-        (sensors.package.is_some() || !sensors.cores.is_empty()).then_some(sensors)
+        let found = sensors.package.is_some() || !sensors.cores.is_empty();
+        (found || !sensors.fans.is_empty()).then_some(sensors)
     }
 
     fn thermal_zone(&self) -> Option<Temperature> {
@@ -60,7 +62,29 @@ impl SensorCollector {
 impl Collector for SensorCollector {
     fn collect(&mut self, _now: Now) -> Option<Update> {
         let sensors = self.sample();
-        Some(Update::Sensors(Sample::new(Instant::now(), sensors)))
+        let battery = battery::read(&self.roots);
+        let at = Instant::now();
+        Some(Update::Sensors {
+            sensors: Sample::new(at, sensors),
+            battery: Sample::new(at, battery),
+        })
+    }
+}
+
+fn read_fans(path: &Path, sensors: &mut Sensors) {
+    for file in list(path) {
+        let number = file
+            .strip_prefix("fan")
+            .and_then(|rest| rest.strip_suffix("_input"));
+        let Some(number) = number else {
+            continue;
+        };
+        // 65535 is what some firmware reports while the fan changes its speed.
+        let rpm = read_number(path.join(&file)).filter(|rpm| *rpm < 65_535);
+        if let Some(rpm) = rpm {
+            let name = read_text(path.join(format!("fan{number}_label"))).unwrap_or_default();
+            sensors.fans.push(Fan { name, rpm });
+        }
     }
 }
 
@@ -177,6 +201,19 @@ mod tests {
             .file("sys/class/thermal/thermal_zone1/temp", "47000\n");
         let sensors = SensorCollector::new(&tree.roots()).sample().unwrap();
         assert_eq!(sensors.package.unwrap().celsius, 47.0);
+    }
+
+    #[test]
+    fn fans_without_nonsense() {
+        let tree = Tree::new();
+        let chip = "sys/class/hwmon/hwmon5";
+        tree.file(&format!("{chip}/fan1_input"), "2900\n")
+            .file(&format!("{chip}/fan2_input"), "65535\n")
+            .file(&format!("{chip}/fan3_input"), "0\n")
+            .file(&format!("{chip}/fan3_label"), "rear\n");
+        let sensors = SensorCollector::new(&tree.roots()).sample().unwrap();
+        let fans: Vec<_> = sensors.fans.iter().map(|f| (&*f.name, f.rpm)).collect();
+        assert_eq!(fans, [("", 2900), ("rear", 0)]);
     }
 
     #[test]

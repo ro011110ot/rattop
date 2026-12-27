@@ -1,0 +1,195 @@
+//! The file as it is written, with positions for error messages.
+
+use std::collections::BTreeMap;
+use std::ops::Range;
+use std::time::Duration;
+
+use anyhow::{Result, anyhow};
+use serde::Deserialize;
+use toml::Spanned;
+
+use super::{
+    ColorChoice, Colors, Config, MAX_INTERVAL, MIN_INTERVAL, Preset, Settings, SymbolChoice,
+    default_presets,
+};
+use crate::app::SortKey;
+use crate::model::Panel;
+use crate::theme::{Gradient, Stop, parse_color};
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct File {
+    interval: Option<Spanned<f64>>,
+    theme: Option<String>,
+    theme_background: Option<bool>,
+    color: Option<ColorChoice>,
+    symbols: Option<SymbolChoice>,
+    preset: Option<Spanned<String>>,
+    tree: Option<bool>,
+    sort: Option<SortKey>,
+    critical_temperature: Option<Spanned<f64>>,
+    colors: Stops,
+    metric_colors: MetricColors,
+    link_speed: BTreeMap<String, Spanned<f64>>,
+    presets: Option<Vec<FilePreset>>,
+}
+
+type Stops = Option<Spanned<Vec<Spanned<ColorStop>>>>;
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct MetricColors {
+    cpu: Stops,
+    memory: Stops,
+    swap: Stops,
+    gpu: Stops,
+    temperature: Stops,
+    disk: Stops,
+    network: Stops,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ColorStop {
+    percent: f64,
+    color: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FilePreset {
+    name: String,
+    panels: Spanned<Vec<Panel>>,
+}
+
+pub fn parse(text: &str) -> Result<Config> {
+    let file: File = toml::from_str(text)?;
+    let checker = Checker { text };
+    let presets = checker.presets(file.presets)?;
+    let default = Settings::default();
+    let metrics = file.metric_colors;
+    Ok(Config {
+        settings: Settings {
+            interval: match file.interval {
+                Some(value) => Duration::from_secs_f64(checker.range(
+                    "interval",
+                    &value,
+                    MIN_INTERVAL,
+                    MAX_INTERVAL,
+                )?),
+                None => default.interval,
+            },
+            theme: file.theme.unwrap_or(default.theme),
+            theme_background: file.theme_background.unwrap_or(default.theme_background),
+            color: file.color.unwrap_or_default(),
+            symbols: file.symbols.unwrap_or_default(),
+            preset: match file.preset {
+                Some(name) if presets.iter().any(|preset| preset.name == *name.get_ref()) => {
+                    name.into_inner()
+                }
+                Some(name) => {
+                    let message = format!("there is no preset \"{}\"", name.get_ref());
+                    return Err(checker.error(name.span(), &message));
+                }
+                None => presets[0].name.clone(),
+            },
+            tree: file.tree.unwrap_or(default.tree),
+            sort: file.sort.unwrap_or(default.sort),
+        },
+        presets,
+        colors: Colors {
+            all: checker.gradient("colors", file.colors)?,
+            cpu: checker.gradient("metric_colors.cpu", metrics.cpu)?,
+            memory: checker.gradient("metric_colors.memory", metrics.memory)?,
+            swap: checker.gradient("metric_colors.swap", metrics.swap)?,
+            gpu: checker.gradient("metric_colors.gpu", metrics.gpu)?,
+            temperature: checker.gradient("metric_colors.temperature", metrics.temperature)?,
+            disk: checker.gradient("metric_colors.disk", metrics.disk)?,
+            network: checker.gradient("metric_colors.network", metrics.network)?,
+        },
+        critical_temperature: match file.critical_temperature {
+            Some(value) => Some(checker.range("critical_temperature", &value, 40.0, 150.0)?),
+            None => None,
+        },
+        link_speed: checker.speeds(file.link_speed)?,
+    })
+}
+
+struct Checker<'a> {
+    text: &'a str,
+}
+
+impl Checker<'_> {
+    fn error(&self, span: Range<usize>, message: &str) -> anyhow::Error {
+        let before = self.text.get(..span.start).unwrap_or_default();
+        anyhow!("line {}: {message}", before.matches('\n').count() + 1)
+    }
+
+    fn range(&self, name: &str, value: &Spanned<f64>, min: f64, max: f64) -> Result<f64> {
+        let number = *value.get_ref();
+        if (min..=max).contains(&number) {
+            return Ok(number);
+        }
+        let message = format!("{name} must be from {min} to {max}, not {number}");
+        Err(self.error(value.span(), &message))
+    }
+
+    fn presets(&self, presets: Option<Vec<FilePreset>>) -> Result<Vec<Preset>> {
+        let mut result = Vec::new();
+        for preset in presets.unwrap_or_default() {
+            if preset.panels.get_ref().is_empty() {
+                let message = format!("preset \"{}\" needs at least one panel", preset.name);
+                return Err(self.error(preset.panels.span(), &message));
+            }
+            result.push(Preset {
+                name: preset.name,
+                panels: preset.panels.into_inner(),
+            });
+        }
+        if result.is_empty() {
+            result = default_presets();
+        }
+        Ok(result)
+    }
+
+    fn speeds(&self, speeds: BTreeMap<String, Spanned<f64>>) -> Result<BTreeMap<String, f64>> {
+        let mut result = BTreeMap::new();
+        for (name, speed) in speeds {
+            let value = *speed.get_ref();
+            if !(value > 0.0 && value.is_finite()) {
+                let message = format!("link_speed.{name} must be greater than 0");
+                return Err(self.error(speed.span(), &message));
+            }
+            result.insert(name, value);
+        }
+        Ok(result)
+    }
+
+    fn gradient(&self, name: &str, stops: Stops) -> Result<Option<Gradient>> {
+        let Some(stops) = stops else {
+            return Ok(None);
+        };
+        let span = stops.span();
+        let mut result = Vec::new();
+        for stop in stops.into_inner() {
+            let span = stop.span();
+            let ColorStop { percent, color } = stop.into_inner();
+            if !(0.0..=100.0).contains(&percent) {
+                let message = format!("{name}: percent must be from 0 to 100, not {percent}");
+                return Err(self.error(span, &message));
+            }
+            let Some(rgb) = parse_color(&color) else {
+                let message = format!("{name}: \"{color}\" is not a color like \"#4ec24e\"");
+                return Err(self.error(span, &message));
+            };
+            result.push(Stop {
+                percent,
+                color: rgb,
+            });
+        }
+        let gradient = Gradient::new(result);
+        gradient
+            .map(Some)
+            .ok_or_else(|| self.error(span, &format!("{name} needs at least one color")))
+    }
+}

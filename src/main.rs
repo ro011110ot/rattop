@@ -11,13 +11,13 @@ mod tui;
 mod ui;
 
 use std::ops::ControlFlow;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::Parser;
 use ratatui::crossterm::event::{self, Event};
 use rustix::process::{Signal, kill_current_process_group};
@@ -26,11 +26,11 @@ use signal_hook::iterator::Signals;
 
 use app::{App, Effect, Target};
 use cli::Args;
-use collect::{Roots, Update};
-use config::Config;
-use theme::Theme;
+use collect::{Pace, Roots, Update, Watched};
+use config::{Config, Settings};
+use theme::{Palette, Theme};
 use tui::Tui;
-use ui::{Areas, Symbols, View};
+use ui::{Areas, View};
 
 /// How long updates are gathered before they are drawn.
 const GATHER: Duration = Duration::from_millis(40);
@@ -57,27 +57,65 @@ fn main() -> ExitCode {
 
 /// Returns the signal that ended the program, if there was one.
 fn run(args: &Args) -> Result<Option<i32>> {
+    if args.default_config {
+        print!("{}", config::TEMPLATE);
+        return Ok(None);
+    }
+    if args.list_themes {
+        println!("{}", theme::names().join("\n"));
+        return Ok(None);
+    }
     let config = Config::load(args.config.as_deref())?;
     if let Err(error) = logging::start(args.log_level) {
         eprintln!("rstop: no log file: {error:#}");
     }
-    let depth = theme::depth(args.color.depth(), std::env::var_os("NO_COLOR").as_deref());
-    let theme = Theme::new(depth, config.gradients()?);
+    let settings = args.apply(config.settings.clone());
+    if !config
+        .presets
+        .iter()
+        .any(|preset| preset.name == settings.preset)
+    {
+        let names: Vec<_> = config.presets.iter().map(|preset| &*preset.name).collect();
+        bail!(
+            "there is no preset \"{}\", only: {}",
+            settings.preset,
+            names.join(", ")
+        );
+    }
+    let palette = theme::load(&settings.theme);
+    let (palette, warning) = match palette {
+        Ok(palette) => (palette, None),
+        Err(error) if args.theme.is_some() => return Err(error),
+        // The same config file is also used on computers without btop's themes.
+        Err(error) => (
+            Palette::default(),
+            Some(format!("Default theme: {error:#}")),
+        ),
+    };
+    let theme = new_theme(&config, &settings, &palette);
     let roots = Roots::default();
     let host = host_name(&roots.proc);
-    let mut app = App::new(host, args.interval, config);
-    app.processes.tree = args.tree;
+    let mut app = App::new(host, config, settings.clone(), theme::names());
+    if let Some(warning) = warning {
+        app.show_message(warning, true, Instant::now());
+    }
+    let pace = Pace::new(settings.interval);
+    let watched = Watched::default();
 
     let (sender, receiver) = sync_channel(64);
     spawn_signals(sender.clone())?;
     let tui = Tui::new().context("cannot use the terminal")?;
     spawn_input(sender.clone())?;
-    collect::start(&roots, args.interval, &sender, Message::Update)?;
+    collect::start(&roots, &pace, &watched, &sender, Message::Update)?;
     drop(sender);
     Program {
         app,
         theme,
-        symbols: args.symbols.choose(),
+        palette,
+        used: settings,
+        config_path: args.config.clone().or_else(config::default_path),
+        pace,
+        watched,
         roots,
         tui,
         areas: Areas::default(),
@@ -85,10 +123,22 @@ fn run(args: &Args) -> Result<Option<i32>> {
     .run(&receiver)
 }
 
+fn new_theme(config: &Config, settings: &Settings, palette: &Palette) -> Theme {
+    let no_color = std::env::var_os("NO_COLOR");
+    let depth = theme::depth(settings.color.depth(), no_color.as_deref());
+    let gradients = config.gradients(&palette.gradients());
+    Theme::new(depth, palette, gradients, settings.theme_background)
+}
+
 struct Program {
     app: App,
     theme: Theme,
-    symbols: Symbols,
+    palette: Palette,
+    /// The settings for which `theme` and `pace` were made.
+    used: Settings,
+    config_path: Option<PathBuf>,
+    pace: Pace,
+    watched: Watched,
     roots: Roots,
     tui: Tui,
     areas: Areas,
@@ -143,8 +193,10 @@ impl Program {
                     Some(Effect::Quit) => return Ok(ControlFlow::Break(None)),
                     Some(Effect::Suspend) => return self.suspend(receiver),
                     Some(Effect::Signal(target, signal)) => self.signal(&target, signal),
+                    Some(Effect::Save(settings, keys)) => self.save(settings, &keys),
                     None => {}
                 }
+                self.use_settings();
             }
             Message::Update(update) => self.app.apply(update),
             // Somebody else has stopped and continued us.
@@ -157,18 +209,57 @@ impl Program {
         Ok(ControlFlow::Continue(()))
     }
 
+    /// Brings everything outside of the app in line with it.
+    fn use_settings(&mut self) {
+        self.watched.set(self.app.watched());
+        let settings = self.app.settings();
+        if settings == self.used {
+            return;
+        }
+        if settings.interval != self.used.interval {
+            self.pace.set(settings.interval);
+        }
+        if settings.theme != self.used.theme {
+            match theme::load(&settings.theme) {
+                Ok(palette) => self.palette = palette,
+                Err(error) => {
+                    let text = format!("{error:#}");
+                    self.app.show_message(text, true, Instant::now());
+                }
+            }
+        }
+        self.theme = new_theme(&self.app.config, &settings, &self.palette);
+        self.used = settings;
+    }
+
+    fn save(&mut self, settings: Settings, keys: &[&str]) {
+        let result = match &self.config_path {
+            Some(path) => config::save(path, &settings, keys).map(|()| path.display()),
+            None => Err(anyhow::anyhow!("no home directory")),
+        };
+        let (text, is_error) = match result {
+            Ok(path) => (format!("Saved in {path}"), false),
+            Err(error) => (format!("Not saved: {error:#}"), true),
+        };
+        if !is_error {
+            self.app.saved(settings);
+        }
+        self.app.show_message(text, is_error, Instant::now());
+    }
+
     fn draw(&mut self) -> Result<()> {
         let (app, areas) = (&mut self.app, &mut self.areas);
-        let (theme, symbols) = (&self.theme, self.symbols);
+        let theme = &self.theme;
+        let term = std::env::var_os("TERM");
+        let symbols = self.used.symbols.choose(term.as_deref());
         self.tui.draw(|frame| {
             *areas = Areas::new(frame.area(), app);
-            app.processes
-                .set_height(usize::from(areas.process_rows().height));
+            areas.limit(app);
             let view = View {
                 app,
                 theme,
                 symbols,
-                now: Instant::now(),
+                now: app.paused_since().unwrap_or_else(Instant::now),
             };
             ui::draw(frame, areas, &view);
         })?;

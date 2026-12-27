@@ -1,11 +1,14 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use regex_lite::{Regex, RegexBuilder};
+use serde::Deserialize;
 
 use crate::model::{Process, ProcessId};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum SortKey {
     #[default]
     Cpu,
@@ -19,7 +22,7 @@ pub enum SortKey {
 }
 
 impl SortKey {
-    const ALL: [Self; 8] = [
+    pub const ALL: [Self; 8] = [
         Self::Cpu,
         Self::Memory,
         Self::Time,
@@ -40,6 +43,14 @@ impl SortKey {
             Self::User => "user",
             Self::Nice => "nice",
             Self::Command => "command",
+        }
+    }
+
+    /// The name in the config file.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Memory => "memory",
+            _ => self.label(),
         }
     }
 
@@ -119,6 +130,14 @@ impl Filter {
     }
 }
 
+/// A process that stays in the middle of the list, wherever it is sorted.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Followed {
+    pub id: ProcessId,
+    pub name: Arc<str>,
+    pub ended: bool,
+}
+
 /// How the process list is shown.
 #[derive(Debug, Default)]
 pub struct ProcessView {
@@ -131,6 +150,7 @@ pub struct ProcessView {
     before_edit: Option<String>,
     collapsed: HashSet<ProcessId>,
     selected: Option<ProcessId>,
+    followed: Option<Followed>,
     offset: usize,
     height: usize,
     rows: Vec<Row>,
@@ -162,6 +182,24 @@ impl ProcessView {
             .filter(|process| process.id == row.id)
     }
 
+    pub fn followed(&self) -> Option<&Followed> {
+        self.followed.as_ref()
+    }
+
+    /// Follows the given process, or stops if it is already followed.
+    pub fn toggle_follow(&mut self, id: ProcessId, name: &Arc<str>) {
+        if self.followed.take().is_some_and(|old| old.id == id) {
+            return;
+        }
+        self.selected = Some(id);
+        self.followed = Some(Followed {
+            id,
+            name: Arc::clone(name),
+            ended: false,
+        });
+        self.show_selection();
+    }
+
     fn selected_row(&self) -> Option<usize> {
         let selected = self.selected?;
         self.rows.iter().position(|row| row.id == selected)
@@ -191,18 +229,21 @@ impl ProcessView {
             None => self.offset.min(last),
         };
         self.selected = Some(self.rows[row].id);
+        self.followed = None;
         self.show_selection();
     }
 
     pub fn select_row(&mut self, row: usize) {
         if let Some(row) = self.visible_rows().get(row) {
             self.selected = Some(row.id);
+            self.followed = None;
         }
     }
 
     /// Scrolls without a selection, which would otherwise hold the view.
     pub fn scroll(&mut self, by: isize) {
         self.selected = None;
+        self.followed = None;
         self.offset = self.offset.saturating_add_signed(by);
         self.limit_offset();
     }
@@ -214,7 +255,11 @@ impl ProcessView {
     fn show_selection(&mut self) {
         if let Some(row) = self.selected_row() {
             let first = (row + 1).saturating_sub(self.height);
-            self.offset = self.offset.clamp(first.min(row), row);
+            self.offset = if self.followed.is_some() {
+                row.saturating_sub(self.height / 2)
+            } else {
+                self.offset.clamp(first.min(row), row)
+            };
         }
         self.limit_offset();
     }
@@ -283,7 +328,10 @@ impl ProcessView {
                 self.filter = Filter::new(&text);
                 self.filter_text = text;
             }
-            None => self.selected = None,
+            None => {
+                self.selected = None;
+                self.followed = None;
+            }
         }
     }
 
@@ -320,6 +368,9 @@ impl ProcessView {
             let alive: HashSet<ProcessId> = processes.iter().map(|p| p.id).collect();
             self.collapsed.retain(|id| alive.contains(id));
             self.selected = self.selected.filter(|id| alive.contains(id));
+            if let Some(followed) = &mut self.followed {
+                followed.ended = !alive.contains(&followed.id);
+            }
         }
         self.show_selection();
     }
@@ -405,6 +456,7 @@ pub mod tests {
             nice: 0,
             cpu: Some(cpu),
             cpu_time: 1.0,
+            age: None,
             memory: 1000 + pid as u64,
         }
     }

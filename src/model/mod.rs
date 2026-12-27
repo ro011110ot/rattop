@@ -4,6 +4,31 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Instant;
 
+use serde::Deserialize;
+
+/// The panels in the order of their keys 1 to 6.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Panel {
+    Cpu,
+    Memory,
+    Disks,
+    Network,
+    Gpu,
+    Processes,
+}
+
+impl Panel {
+    pub const ALL: [Self; 6] = [
+        Self::Cpu,
+        Self::Memory,
+        Self::Disks,
+        Self::Network,
+        Self::Gpu,
+        Self::Processes,
+    ];
+}
+
 /// One part of a snapshot. Parts are collected by different threads, so each has its age.
 #[derive(Debug)]
 pub enum Sample<T> {
@@ -65,6 +90,7 @@ pub struct Snapshot {
     pub filesystems: Sample<Vec<Filesystem>>,
     pub network: Sample<Vec<Interface>>,
     pub sensors: Sample<Sensors>,
+    pub battery: Sample<Battery>,
     pub gpus: Sample<Vec<Gpu>>,
     pub processes: Sample<Vec<Process>>,
 }
@@ -78,6 +104,7 @@ impl Default for Snapshot {
             filesystems: Sample::Pending,
             network: Sample::Pending,
             sensors: Sample::Pending,
+            battery: Sample::Pending,
             gpus: Sample::Pending,
             processes: Sample::Pending,
         }
@@ -86,7 +113,7 @@ impl Default for Snapshot {
 
 /// Past snapshots, oldest first. Graphs are derived from it, so a panel can be drawn for
 /// any moment by passing a shorter history.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct History {
     entries: VecDeque<Snapshot>,
     capacity: usize,
@@ -127,6 +154,10 @@ pub struct Cpu {
     /// Average over all cores.
     pub mhz: Option<u32>,
     pub load: Option<[f32; 3]>,
+    /// All packages together.
+    pub watts: Option<f64>,
+    /// Seconds since boot.
+    pub uptime: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -243,6 +274,31 @@ pub struct Interface {
 pub struct Sensors {
     pub package: Option<Temperature>,
     pub cores: HashMap<CoreLocation, Temperature>,
+    pub fans: Vec<Fan>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fan {
+    /// Empty if the driver gives no name.
+    pub name: String,
+    pub rpm: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Battery {
+    pub percent: Option<f64>,
+    pub state: BatteryState,
+    pub watts: Option<f64>,
+    /// Until empty or full.
+    pub seconds: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BatteryState {
+    Discharging,
+    Charging,
+    /// Full, or held at a charge limit.
+    Idle,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -316,7 +372,28 @@ pub struct Process {
     pub cpu: Option<f64>,
     /// Seconds.
     pub cpu_time: f64,
+    /// Seconds since it was started.
+    pub age: Option<f64>,
     pub memory: u64,
+}
+
+/// Values of a single process that are read only on demand. Bytes and bytes per second.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProcessDetails {
+    pub id: ProcessId,
+    /// Complete, unlike in the process list.
+    pub command: String,
+    pub threads: Option<u32>,
+    pub swap: Option<u64>,
+    /// Memory with shared pages divided among their users.
+    pub proportional: Option<u64>,
+    pub read_rate: Option<f64>,
+    pub write_rate: Option<f64>,
+    pub read_total: Option<u64>,
+    pub written_total: Option<u64>,
+    pub files: Option<usize>,
+    pub executable: Option<String>,
+    pub cgroup: Option<String>,
 }
 
 pub fn percent(part: u64, total: u64) -> Option<f64> {

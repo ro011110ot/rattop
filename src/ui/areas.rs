@@ -3,8 +3,8 @@
 use ratatui::layout::{Position, Rect};
 
 use super::panels::processes::{self, Column};
-use crate::app::{App, Panel, SortKey};
-use crate::model::Sample;
+use crate::app::{App, SortKey};
+use crate::model::{Panel, Sample};
 
 /// Position of everything on the screen. An absent panel is `None`.
 #[derive(Clone, Debug, Default)]
@@ -62,11 +62,10 @@ impl Areas {
         let mut areas = Self {
             header: line(area.y),
             footer: line(area.bottom().saturating_sub(1).max(area.y + 1)),
-            processes: body,
             ..Self::default()
         };
         if area.width < 40 || area.height < 10 {
-            areas.bare = true;
+            areas.single(body, app);
         } else if area.width >= 240 && area.height >= 32 {
             areas.wide(body, app);
         } else {
@@ -75,11 +74,37 @@ impl Areas {
         areas
     }
 
+    /// Only the most important panel, because there is no space for more.
+    fn single(&mut self, body: Rect, app: &App) {
+        if app.shows(Panel::Processes) {
+            self.bare = true;
+            self.processes = body;
+            return;
+        }
+        let panels = [
+            (Panel::Cpu, &mut self.cpu),
+            (Panel::Memory, &mut self.memory),
+            (Panel::Disks, &mut self.disks),
+            (Panel::Network, &mut self.network),
+            (Panel::Gpu, &mut self.gpu),
+        ];
+        let first = panels.into_iter().find(|(panel, _)| visible(app, *panel));
+        if let Some((_, area)) = first {
+            *area = Some(body);
+        }
+    }
+
     fn normal(&mut self, body: Rect, app: &App, compact: bool) {
         let snapshot = &app.snapshot;
-        let has_gpu = snapshot.gpus.get().is_some();
+        let list = app.shows(Panel::Processes);
+        let side = [Panel::Memory, Panel::Disks, Panel::Network, Panel::Gpu];
+        let has_side = side.iter().any(|panel| visible(app, *panel));
         let mut rest = body;
-        if is_shown(&snapshot.cpu) && body.height >= 14 {
+        if visible(app, Panel::Cpu) && !list && !has_side {
+            self.cpu = Some(body);
+            return;
+        }
+        if visible(app, Panel::Cpu) && body.height >= 14 {
             let cores = snapshot.cpu.get().map_or(4, |cpu| cpu.cores.len());
             let wished = if compact {
                 (cores as u16).clamp(3, 6) + 2
@@ -90,6 +115,21 @@ impl Areas {
             self.cpu = Some(cpu);
             rest = below;
         }
+        if !list {
+            let left = [Panel::Memory, Panel::Disks];
+            let right = [Panel::Network, Panel::Gpu];
+            let used = |panels: [Panel; 2]| panels.iter().any(|panel| visible(app, *panel));
+            let width = match (used(left), used(right)) {
+                (true, true) => rest.width / 2,
+                (true, false) => rest.width,
+                _ => 0,
+            };
+            let [left, right] = split_x(rest, width);
+            let [memory, disks, network, gpu] = side_wants(app, compact, true, false);
+            [self.memory, self.disks] = stack(left, [memory, disks]);
+            [self.network, self.gpu] = stack(right, [network, gpu]);
+            return;
+        }
         self.processes = rest;
         if body.width < 60 {
             return;
@@ -99,61 +139,63 @@ impl Areas {
         } else {
             (body.width * 36 / 100).clamp(44, 80)
         };
-        let [side, processes] = split_x(rest, left);
+        let [column, processes] = split_x(rest, left);
         self.processes = processes;
-        self.gpu_line = compact && has_gpu;
-        let memory = if compact { 5 } else { 8 };
-        let gpu_lines = snapshot
-            .gpus
-            .get()
-            .map_or(0, |gpus| super::panels::gpu::height(gpus));
-        let network = rows(&snapshot.network) + usize::from(self.gpu_line);
-        let wants = [
-            want(is_shown(&snapshot.memory), memory, memory.into(), false),
-            want(
-                is_shown(&snapshot.disks),
-                4,
-                disk_rows(app, compact) + 2,
-                false,
-            ),
-            want(is_shown(&snapshot.network), 4, network + 2, true),
-            want(has_gpu && !compact, 5, gpu_lines + 2, false),
-        ];
-        let [memory, disks, network, gpu] = stack(side, wants);
-        (self.memory, self.disks, self.network, self.gpu) = (memory, disks, network, gpu);
-        if [memory, disks, network, gpu].iter().all(Option::is_none) {
+        self.gpu_line = compact && visible(app, Panel::Gpu) && visible(app, Panel::Network);
+        let wants = side_wants(app, compact, false, self.gpu_line);
+        [self.memory, self.disks, self.network, self.gpu] = stack(column, wants);
+        let panels = [self.memory, self.disks, self.network, self.gpu];
+        if panels.iter().all(Option::is_none) {
             self.processes = rest;
         }
     }
 
     fn wide(&mut self, body: Rect, app: &App) {
         let snapshot = &app.snapshot;
-        let [left, rest] = split_x(body, body.width * 32 / 100);
-        let [middle, processes] = split_x(rest, body.width * 22 / 100);
-        self.processes = processes;
+        let shown = |panel| visible(app, panel);
         let half = usize::from(body.height / 2);
-        let has_gpu = snapshot.gpus.get().is_some();
-        let wants = [
-            want(is_shown(&snapshot.cpu), 10, half, true),
-            want(has_gpu, 8, half, true),
+        let left_wants = [
+            want(shown(Panel::Cpu), 10, half, true),
+            want(shown(Panel::Gpu), 8, half, true),
         ];
-        [self.cpu, self.gpu] = stack(left, wants);
-        let wants = [
-            want(is_shown(&snapshot.memory), 8, 12, true),
-            want(
-                is_shown(&snapshot.disks),
-                6,
-                disk_rows(app, false) + 2,
-                false,
-            ),
-            want(
-                is_shown(&snapshot.network),
-                8,
-                rows(&snapshot.network) + 8,
-                true,
-            ),
+        let middle_wants = [
+            want(shown(Panel::Memory), 8, 12, true),
+            want(shown(Panel::Disks), 6, disk_rows(app, false) + 2, false),
+            want(shown(Panel::Network), 8, rows(&snapshot.network) + 8, true),
         ];
-        [self.memory, self.disks, self.network] = stack(middle, wants);
+        let weight = |shown: bool, weight: u32| if shown { weight } else { 0 };
+        let [left, middle, right] = columns(
+            body,
+            [
+                weight(left_wants.iter().any(Option::is_some), 32),
+                weight(middle_wants.iter().any(Option::is_some), 22),
+                weight(shown(Panel::Processes), 46),
+            ],
+        );
+        self.processes = right;
+        [self.cpu, self.gpu] = stack(left, left_wants);
+        [self.memory, self.disks, self.network] = stack(middle, middle_wants);
+    }
+
+    /// Tells the app how much fits, and keeps all lists from scrolling beyond their end.
+    pub fn limit(&self, app: &mut App) {
+        app.processes
+            .set_height(usize::from(self.process_rows().height));
+        if let Some(area) = self.disks {
+            let count = super::panels::disks::entries(&app.snapshot, is_compact(area)).len();
+            let height = usize::from(area.height.saturating_sub(2));
+            app.disk_offset = app.disk_offset.min(count.saturating_sub(height));
+        }
+        let interfaces = app.snapshot.network.get().map_or(0, Vec::len);
+        app.network_offset = app.network_offset.min(interfaces.saturating_sub(1));
+        super::popup::limit(app, self.screen());
+    }
+
+    fn screen(&self) -> Rect {
+        Rect {
+            height: self.footer.bottom() - self.header.y,
+            ..self.header
+        }
     }
 
     /// Space for the rows of the process list, without border and column titles.
@@ -208,6 +250,60 @@ impl Areas {
         }
         Some(Hit::Panel(Panel::Processes))
     }
+}
+
+fn visible(app: &App, panel: Panel) -> bool {
+    let snapshot = &app.snapshot;
+    app.shows(panel)
+        && match panel {
+            Panel::Cpu => is_shown(&snapshot.cpu),
+            Panel::Memory => is_shown(&snapshot.memory),
+            Panel::Disks => is_shown(&snapshot.disks),
+            Panel::Network => is_shown(&snapshot.network),
+            Panel::Gpu => snapshot.gpus.get().is_some(),
+            Panel::Processes => true,
+        }
+}
+
+/// Whether the disk panel puts a disk and its file system into one line.
+pub fn is_compact(disks: Rect) -> bool {
+    disks.width < 44
+}
+
+/// Memory, disks, network and GPU. `grow` lets all of them share the space that is left.
+fn side_wants(app: &App, compact: bool, grow: bool, gpu_line: bool) -> [Option<Want>; 4] {
+    let snapshot = &app.snapshot;
+    let shown = |panel| visible(app, panel);
+    let memory = if compact { 5 } else { 8 };
+    let gpus = snapshot.gpus.get();
+    let gpu = gpus.map_or(0, |gpus| super::panels::gpu::height(gpus)) + 2;
+    let network = rows(&snapshot.network) + usize::from(gpu_line) + 2;
+    let disks = disk_rows(app, compact && !grow) + 2;
+    [
+        want(shown(Panel::Memory), memory, memory.into(), grow),
+        want(shown(Panel::Disks), 4, disks, false),
+        want(shown(Panel::Network), 4, network, true),
+        want(shown(Panel::Gpu) && !gpu_line, 5, gpu, grow),
+    ]
+}
+
+/// Three columns by weight. A weight of 0 leaves the column out.
+fn columns(area: Rect, weights: [u32; 3]) -> [Rect; 3] {
+    let total = weights.iter().sum::<u32>().max(1);
+    let last = weights.iter().rposition(|weight| *weight > 0);
+    let mut rest = area;
+    let mut index = 0;
+    weights.map(|weight| {
+        let width = if Some(index) == last {
+            rest.width
+        } else {
+            (u32::from(area.width) * weight / total) as u16
+        };
+        index += 1;
+        let [column, right] = split_x(rest, width);
+        rest = right;
+        column
+    })
 }
 
 fn rows<T>(sample: &Sample<Vec<T>>) -> usize {
@@ -289,6 +385,16 @@ fn stack<const N: usize>(area: Rect, wants: [Option<Want>; N]) -> [Option<Rect>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn absent_columns_give_their_space_away() {
+        let area = Rect::new(0, 0, 300, 5);
+        let widths = |weights| columns(area, weights).map(|column| column.width);
+        assert_eq!(widths([32, 22, 46]), [96, 66, 138]);
+        assert_eq!(widths([32, 0, 0]), [300, 0, 0]);
+        assert_eq!(widths([0, 0, 46]), [0, 0, 300]);
+        assert_eq!(widths([0, 0, 0]), [0, 0, 0]);
+    }
 
     #[test]
     fn stack_fills_the_space_and_drops_the_last() {

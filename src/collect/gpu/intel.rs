@@ -2,14 +2,12 @@
 //! Without it, only the processes of the current user can be added up through `fdinfo`.
 
 use std::collections::{BTreeMap, HashMap};
-use std::fs::{self, File};
-use std::io::{self, Read};
-use std::os::fd::FromRawFd;
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use perf_event_open_sys::bindings::{PERF_FLAG_FD_CLOEXEC, perf_event_attr};
-
+use super::super::perf::{Counter, parse_cpus, parse_event};
 use super::super::rate::delta;
 use super::super::{Roots, list, read_number, read_text};
 use super::{Card, GpuBackend};
@@ -82,7 +80,7 @@ struct Pmu {
 
 struct PmuEngine {
     name: Arc<str>,
-    file: File,
+    counter: Counter,
     last: Option<u64>,
 }
 
@@ -99,7 +97,7 @@ impl Pmu {
         let missing = || io::Error::from(io::ErrorKind::NotFound);
         let kind = read_number(base.join("type")).ok_or_else(missing)?;
         let cpu = read_text(base.join("cpumask"))
-            .and_then(|mask| mask.split([',', '-']).next()?.parse().ok())
+            .and_then(|mask| parse_cpus(&mask).first().copied())
             .unwrap_or(0);
         let mut engines = Vec::new();
         for event in list(base.join("events")) {
@@ -107,11 +105,11 @@ impl Pmu {
                 continue;
             };
             let config = read_text(base.join("events").join(&event))
-                .and_then(|text| parse_config(&text))
+                .and_then(|text| parse_event(&text))
                 .ok_or_else(missing)?;
             engines.push(PmuEngine {
                 name: engine_name(engine).into(),
-                file: open_event(kind, config, cpu)?,
+                counter: Counter::open(kind, config, cpu)?,
                 last: None,
             });
         }
@@ -124,9 +122,7 @@ impl Pmu {
     fn sample(&mut self, seconds: Option<f64>) -> Vec<Engine> {
         let mut result = Vec::with_capacity(self.engines.len());
         for engine in &mut self.engines {
-            let mut bytes = [0; 8];
-            let read = engine.file.read_exact(&mut bytes);
-            let value = read.ok().map(|()| u64::from_ne_bytes(bytes));
+            let value = engine.counter.read();
             let last = std::mem::replace(&mut engine.last, value);
             result.push(Engine {
                 name: Arc::clone(&engine.name),
@@ -137,15 +133,6 @@ impl Pmu {
             });
         }
         result
-    }
-}
-
-/// `config=0x10000`
-fn parse_config(text: &str) -> Option<u64> {
-    let value = text.trim().strip_prefix("config=")?;
-    match value.strip_prefix("0x") {
-        Some(hex) => u64::from_str_radix(hex, 16).ok(),
-        None => value.parse().ok(),
     }
 }
 
@@ -164,31 +151,6 @@ fn engine_name(short: &str) -> String {
         "" | "0" => name.to_owned(),
         number => format!("{name} {number}"),
     }
-}
-
-fn open_event(kind: u32, config: u64, cpu: i32) -> io::Result<File> {
-    let mut attributes = perf_event_attr {
-        size: size_of::<perf_event_attr>() as u32,
-        type_: kind,
-        config,
-        ..perf_event_attr::default()
-    };
-    // SAFETY: `attributes` is a valid, initialized struct with its real size, and it
-    // lives until the call returns. The kernel does not keep the pointer.
-    let fd = unsafe {
-        perf_event_open_sys::perf_event_open(
-            &mut attributes,
-            -1,
-            cpu,
-            -1,
-            PERF_FLAG_FD_CLOEXEC.into(),
-        )
-    };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: the call succeeded, so `fd` is a new descriptor that nobody else owns.
-    Ok(unsafe { File::from_raw_fd(fd) })
 }
 
 struct Clients {
@@ -366,9 +328,7 @@ mod tests {
     }
 
     #[test]
-    fn event_files() {
-        assert_eq!(parse_config("config=0x100001\n"), Some(0x10_0001));
-        assert_eq!(parse_config("event=0x02"), None);
+    fn engine_names() {
         assert_eq!(engine_name("vcs1"), "video 1");
         assert_eq!(engine_name("vecs0"), "enhance");
     }

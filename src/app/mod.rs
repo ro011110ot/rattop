@@ -1,5 +1,7 @@
 //! State of the program and all changes to it. No I/O and no drawing here.
 
+mod details;
+mod options;
 mod processes;
 mod signals;
 
@@ -7,22 +9,19 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::collect::{Source, Update};
-use crate::config::Config;
-use crate::model::{History, ProcessId, Sample, Snapshot};
+use crate::config::{Config, Settings};
+use crate::model::{History, Panel, Process, ProcessId, Sample, Snapshot};
+use options::{step, step_interval};
 
+pub use details::Details;
+pub use options::Setting;
 pub use processes::{ProcessView, SortKey};
 pub use signals::{SIGNALS, Signal};
 
 /// Enough for a graph of 400 columns with two samples each.
 const HISTORY: usize = 1000;
 const MESSAGE_TIME: Duration = Duration::from_secs(6);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Panel {
-    Processes,
-    Disks,
-    Network,
-}
+const HIDDEN: &str = "The process list is hidden, 6 shows it";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
@@ -49,6 +48,17 @@ pub enum Action {
     Cancel,
     ClearFilter,
     ChooseSignal,
+    Details,
+    Follow,
+    Pause,
+    TogglePanel(Panel),
+    Preset(isize),
+    /// Longer or shorter.
+    Interval(isize),
+    Options,
+    /// Next or previous value of the selected option.
+    Change(isize),
+    Save,
     Answer(bool),
     ToggleAnswer,
     Help,
@@ -60,6 +70,8 @@ pub enum Effect {
     Quit,
     Suspend,
     Signal(Target, Signal),
+    /// Write these settings into the config file.
+    Save(Settings, Vec<&'static str>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -72,6 +84,13 @@ pub struct Target {
 pub enum Dialog {
     Help {
         offset: usize,
+    },
+    /// Shows `App::details`.
+    Details {
+        offset: usize,
+    },
+    Options {
+        selected: usize,
     },
     Signals {
         target: Target,
@@ -90,6 +109,8 @@ pub enum Mode {
     Normal,
     Filter,
     Help,
+    Details,
+    Options,
     Signals,
     Confirm,
 }
@@ -101,11 +122,27 @@ pub struct Message {
     until: Instant,
 }
 
+/// The newest data while the screen stands still.
+#[derive(Debug)]
+struct Paused {
+    since: Instant,
+    snapshot: Snapshot,
+    history: History,
+}
+
 #[derive(Debug)]
 pub struct App {
     pub host: String,
-    pub interval: Duration,
     pub config: Config,
+    /// What is in use now. `config.settings` is what the file contains.
+    settings: Settings,
+    /// Names for the options menu.
+    themes: Vec<String>,
+    /// The visible panels.
+    panels: Vec<Panel>,
+    paused: Option<Paused>,
+    pub details: Option<Details>,
+    /// What the panels show. Stands still while the display is paused.
     pub snapshot: Snapshot,
     pub history: History,
     pub processes: ProcessView,
@@ -117,11 +154,16 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(host: String, interval: Duration, config: Config) -> Self {
-        Self {
+    /// `settings` are those of the config with the changes from the command line.
+    pub fn new(host: String, config: Config, settings: Settings, themes: Vec<String>) -> Self {
+        let mut app = Self {
             host,
-            interval,
             config,
+            settings: settings.clone(),
+            themes,
+            panels: Vec::new(),
+            paused: None,
+            details: None,
             snapshot: Snapshot::default(),
             history: History::new(HISTORY),
             processes: ProcessView::default(),
@@ -130,12 +172,66 @@ impl App {
             network_offset: 0,
             dialog: None,
             message: None,
+        };
+        if !app.themes.contains(&settings.theme) {
+            app.themes.push(settings.theme.clone());
         }
+        app.use_settings(settings);
+        app
+    }
+
+    /// The settings in use, including what was changed with keys.
+    pub fn settings(&self) -> Settings {
+        Settings {
+            tree: self.processes.tree,
+            sort: self.processes.sort,
+            ..self.settings.clone()
+        }
+    }
+
+    pub fn interval(&self) -> Duration {
+        self.settings.interval
+    }
+
+    fn use_settings(&mut self, new: Settings) {
+        self.processes.tree = new.tree;
+        if self.processes.sort != new.sort {
+            self.processes.sort = new.sort;
+            self.processes.reverse = false;
+        }
+        if self.settings.preset != new.preset || self.panels.is_empty() {
+            let mut presets = self.config.presets.iter();
+            if let Some(preset) = presets.find(|preset| preset.name == new.preset) {
+                self.panels = preset.panels.clone();
+            }
+        }
+        self.settings = new;
+        self.check_focus();
+    }
+
+    pub fn shows(&self, panel: Panel) -> bool {
+        self.panels.contains(&panel)
+    }
+
+    pub fn paused_since(&self) -> Option<Instant> {
+        self.paused.as_ref().map(|paused| paused.since)
+    }
+
+    /// The process whose details have to be collected.
+    pub fn watched(&self) -> Option<ProcessId> {
+        let open = matches!(self.dialog, Some(Dialog::Details { .. }));
+        let details = self
+            .details
+            .as_ref()
+            .filter(|details| open && !details.ended);
+        details.map(|details| details.target.id)
     }
 
     pub fn mode(&self) -> Mode {
         match self.dialog {
             Some(Dialog::Help { .. }) => Mode::Help,
+            Some(Dialog::Details { .. }) => Mode::Details,
+            Some(Dialog::Options { .. }) => Mode::Options,
             Some(Dialog::Signals { .. }) => Mode::Signals,
             Some(Dialog::Confirm { .. }) => Mode::Confirm,
             None if self.processes.is_editing() => Mode::Filter,
@@ -145,7 +241,12 @@ impl App {
 
     /// Takes over new data from a collector.
     pub fn apply(&mut self, update: Update) {
-        let snapshot = &mut self.snapshot;
+        let paused = self.paused.is_some();
+        // The collectors go on, so that the graphs have no gap after a pause.
+        let (snapshot, history) = match &mut self.paused {
+            Some(paused) => (&mut paused.snapshot, &mut paused.history),
+            None => (&mut self.snapshot, &mut self.history),
+        };
         match update {
             Update::System {
                 cpu,
@@ -157,35 +258,35 @@ impl App {
                 snapshot.memory = memory;
                 snapshot.disks = disks;
                 snapshot.network = network;
-                self.history.push(snapshot);
+                history.push(snapshot);
             }
             Update::Processes(processes) => {
                 snapshot.processes = processes;
-                self.refresh_processes();
+                if !paused {
+                    self.refresh_processes();
+                    self.refresh_details();
+                }
             }
-            Update::Sensors(sensors) => snapshot.sensors = sensors,
+            Update::Details(data) => {
+                let details = self.details.as_mut();
+                if let Some(details) = details.filter(|open| open.target.id == data.id)
+                    && (!paused || details.data.is_none())
+                {
+                    details.data = Some(*data);
+                }
+            }
+            Update::Sensors { sensors, battery } => {
+                snapshot.sensors = sensors;
+                snapshot.battery = battery;
+            }
             Update::Gpus(gpus) => snapshot.gpus = gpus,
             Update::Filesystems(filesystems) => snapshot.filesystems = filesystems,
-            Update::Failed(source) => self.fail(source),
-        }
-    }
-
-    fn fail(&mut self, source: Source) {
-        let snapshot = &mut self.snapshot;
-        match source {
-            Source::System => {
-                snapshot.cpu = Sample::Unavailable;
-                snapshot.memory = Sample::Unavailable;
-                snapshot.disks = Sample::Unavailable;
-                snapshot.network = Sample::Unavailable;
+            Update::Failed(source) => {
+                fail(snapshot, source);
+                if !paused {
+                    self.refresh_processes();
+                }
             }
-            Source::Processes => {
-                snapshot.processes = Sample::Unavailable;
-                self.refresh_processes();
-            }
-            Source::Sensors => snapshot.sensors = Sample::Unavailable,
-            Source::Gpus => snapshot.gpus = Sample::Unavailable,
-            Source::Filesystems => snapshot.filesystems = Sample::Unavailable,
         }
     }
 
@@ -206,6 +307,73 @@ impl App {
         self.processes.rebuild(processes.map_or(&[], Vec::as_slice));
     }
 
+    fn refresh_details(&mut self) {
+        if let (Some(details), Some(processes)) = (&mut self.details, self.snapshot.processes.get())
+        {
+            details.update(processes);
+        }
+    }
+
+    fn toggle_pause(&mut self, now: Instant) {
+        match self.paused.take() {
+            Some(paused) => {
+                self.snapshot = paused.snapshot;
+                self.history = paused.history;
+                self.refresh_details();
+            }
+            None => {
+                self.paused = Some(Paused {
+                    since: now,
+                    snapshot: self.snapshot.clone(),
+                    history: self.history.clone(),
+                });
+            }
+        }
+    }
+
+    fn toggle_panel(&mut self, panel: Panel, now: Instant) {
+        if !self.shows(panel) {
+            self.panels.push(panel);
+        } else if self.panels.len() > 1 {
+            self.panels.retain(|shown| *shown != panel);
+        } else {
+            self.show_message("The last panel stays visible".into(), false, now);
+        }
+        self.check_focus();
+    }
+
+    /// The panels that can be scrolled, as far as they are visible.
+    fn check_focus(&mut self) {
+        if !self.shows(self.focus) {
+            let mut panels = [Panel::Processes, Panel::Disks, Panel::Network].into_iter();
+            if let Some(panel) = panels.find(|panel| self.shows(*panel)) {
+                self.focus = panel;
+            }
+        }
+    }
+
+    fn preset_names(&self) -> Vec<String> {
+        let presets = self.config.presets.iter();
+        presets.map(|preset| preset.name.clone()).collect()
+    }
+
+    fn change(&mut self, setting: Setting, by: isize) {
+        let mut settings = self.settings();
+        setting.change(&mut settings, by, &self.themes, &self.preset_names());
+        self.use_settings(settings);
+    }
+
+    /// Settings that differ from the config file.
+    pub fn unsaved(&self) -> Vec<Setting> {
+        let (now, saved) = (self.settings(), &self.config.settings);
+        let differs = |setting: &Setting| setting.text(&now) != setting.text(saved);
+        Setting::ALL.into_iter().filter(differs).collect()
+    }
+
+    pub fn saved(&mut self, settings: Settings) {
+        self.config.settings = settings;
+    }
+
     pub fn update(&mut self, action: Action, now: Instant) -> Option<Effect> {
         match action {
             Action::Quit => return Some(Effect::Quit),
@@ -213,7 +381,7 @@ impl App {
             _ => {}
         }
         if self.dialog.is_some() {
-            return self.update_dialog(action);
+            return self.update_dialog(action, now);
         }
         match action {
             Action::Move(by) if self.focus == Panel::Processes => self.processes.move_by(by),
@@ -228,11 +396,9 @@ impl App {
             Action::First => self.processes.move_by(isize::MIN),
             Action::Last => self.processes.move_by(isize::MAX),
             Action::NextPanel => {
-                self.focus = match self.focus {
-                    Panel::Processes => Panel::Disks,
-                    Panel::Disks => Panel::Network,
-                    Panel::Network => Panel::Processes,
-                }
+                let mut panels = vec![Panel::Processes, Panel::Disks, Panel::Network];
+                panels.retain(|panel| self.shows(*panel));
+                self.focus = step(&panels, &self.focus, 1);
             }
             Action::Scroll(panel, by) => self.scroll(panel, by),
             Action::SelectRow(row) => {
@@ -245,15 +411,50 @@ impl App {
             Action::ToggleTree => self.processes.tree = !self.processes.tree,
             Action::Collapse => self.processes.set_collapsed(true),
             Action::Expand => self.processes.set_collapsed(false),
-            Action::EditFilter => self.processes.edit_filter(),
+            Action::EditFilter if self.shows(Panel::Processes) => self.processes.edit_filter(),
+            Action::EditFilter => self.show_message(HIDDEN.into(), false, now),
             Action::Type(c) => self.processes.type_filter(c),
             Action::Backspace => self.processes.delete_filter_char(),
             Action::Accept => self.processes.accept_filter(),
             Action::Cancel => self.processes.cancel(),
             Action::ClearFilter => self.processes.clear_filter(),
             Action::Help => self.dialog = Some(Dialog::Help { offset: 0 }),
-            Action::ChooseSignal => self.choose_signal(now),
-            Action::Answer(_) | Action::ToggleAnswer | Action::Quit | Action::Suspend => {}
+            Action::ChooseSignal => {
+                if let Some((target, _)) = self.selected(now) {
+                    self.dialog = Some(Dialog::Signals {
+                        target,
+                        selected: 0,
+                    });
+                }
+            }
+            Action::Details => {
+                if let Some((target, process)) = self.selected(now) {
+                    self.details = Some(Details::new(target, &process));
+                    self.dialog = Some(Dialog::Details { offset: 0 });
+                }
+            }
+            Action::Follow => {
+                if let Some((target, _)) = self.selected(now) {
+                    self.processes.toggle_follow(target.id, &target.name);
+                }
+            }
+            Action::Pause => self.toggle_pause(now),
+            Action::TogglePanel(panel) => self.toggle_panel(panel, now),
+            Action::Preset(by) => {
+                self.change(Setting::Preset, by);
+                let text = format!("Preset: {}", self.settings.preset);
+                self.show_message(text, false, now);
+            }
+            Action::Interval(by) => {
+                self.settings.interval = step_interval(self.settings.interval, by);
+            }
+            Action::Options => self.dialog = Some(Dialog::Options { selected: 0 }),
+            Action::Answer(_)
+            | Action::ToggleAnswer
+            | Action::Change(_)
+            | Action::Save
+            | Action::Quit
+            | Action::Suspend => {}
         }
         self.refresh_processes();
         None
@@ -263,33 +464,73 @@ impl App {
         // The upper limit depends on the size of the panel and is applied when it is known.
         match panel {
             Panel::Processes => self.processes.scroll(by),
+            Panel::Cpu | Panel::Memory | Panel::Gpu => {}
             Panel::Disks => self.disk_offset = self.disk_offset.saturating_add_signed(by),
             Panel::Network => self.network_offset = self.network_offset.saturating_add_signed(by),
         }
     }
 
-    fn choose_signal(&mut self, now: Instant) {
-        let processes = self.snapshot.processes.get().map_or(&[][..], Vec::as_slice);
-        let selected = self.processes.selected(processes);
-        match selected {
-            Some(process) => {
-                let target = Target {
-                    id: process.id,
-                    name: Arc::clone(&process.name),
-                };
-                self.dialog = Some(Dialog::Signals {
-                    target,
-                    selected: 0,
-                });
-            }
-            None => self.show_message("Select a process first".into(), false, now),
+    /// The selected process, or a message why there is none.
+    fn selected(&mut self, now: Instant) -> Option<(Target, Process)> {
+        if !self.shows(Panel::Processes) {
+            self.show_message(HIDDEN.into(), false, now);
+            return None;
         }
+        let processes = self.snapshot.processes.get().map_or(&[][..], Vec::as_slice);
+        let Some(process) = self.processes.selected(processes).cloned() else {
+            self.show_message("Select a process first".into(), false, now);
+            return None;
+        };
+        let target = Target {
+            id: process.id,
+            name: Arc::clone(&process.name),
+        };
+        Some((target, process))
     }
 
-    fn update_dialog(&mut self, action: Action) -> Option<Effect> {
+    fn update_dialog(&mut self, action: Action, now: Instant) -> Option<Effect> {
         let mut dialog = self.dialog.take()?;
         match (&mut dialog, action) {
-            (_, Action::Cancel) => return None,
+            (Dialog::Details { .. }, Action::Pause) => self.toggle_pause(now),
+            (_, Action::Cancel) => {
+                self.details = None;
+                return None;
+            }
+            (Dialog::Details { offset }, Action::Move(by)) => {
+                *offset = offset.saturating_add_signed(by);
+            }
+            (Dialog::Details { offset }, Action::Page(pages)) => {
+                *offset = offset.saturating_add_signed(pages * 10);
+            }
+            (Dialog::Details { .. }, Action::ChooseSignal) => {
+                let target = self.details.take()?.target;
+                dialog = Dialog::Signals {
+                    target,
+                    selected: 0,
+                };
+            }
+            (Dialog::Details { .. }, Action::Follow) => {
+                let target = self.details.take()?.target;
+                self.processes.toggle_follow(target.id, &target.name);
+                return None;
+            }
+            (Dialog::Options { selected }, Action::Move(by)) => {
+                let last = Setting::ALL.len() - 1;
+                *selected = selected.saturating_add_signed(by).min(last);
+            }
+            (Dialog::Options { selected }, Action::Change(by)) => {
+                self.change(Setting::ALL[*selected], by);
+                self.refresh_processes();
+            }
+            (Dialog::Options { .. }, Action::Save) => {
+                let keys: Vec<_> = self.unsaved().into_iter().map(Setting::key).collect();
+                if keys.is_empty() {
+                    self.show_message("Nothing has changed".into(), false, now);
+                } else {
+                    self.dialog = Some(dialog);
+                    return Some(Effect::Save(self.settings(), keys));
+                }
+            }
             (Dialog::Help { .. }, Action::Help) => return None,
             (Dialog::Help { offset }, Action::Move(by)) => {
                 *offset = offset.saturating_add_signed(by);
@@ -329,13 +570,32 @@ impl App {
     }
 }
 
+/// A crashed collector must not leave old values behind.
+fn fail(snapshot: &mut Snapshot, source: Source) {
+    match source {
+        Source::System => {
+            snapshot.cpu = Sample::Unavailable;
+            snapshot.memory = Sample::Unavailable;
+            snapshot.disks = Sample::Unavailable;
+            snapshot.network = Sample::Unavailable;
+        }
+        Source::Processes => snapshot.processes = Sample::Unavailable,
+        Source::Sensors => {
+            snapshot.sensors = Sample::Unavailable;
+            snapshot.battery = Sample::Unavailable;
+        }
+        Source::Gpus => snapshot.gpus = Sample::Unavailable,
+        Source::Filesystems => snapshot.filesystems = Sample::Unavailable,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::processes::tests::process;
     use super::*;
 
     fn app() -> App {
-        let mut app = App::new("host".into(), Duration::from_secs(1), Config::default());
+        let mut app = test_app(Config::default());
         let list = vec![process(1, 0, "init", 1.0), process(7, 1, "web", 9.0)];
         app.processes.set_height(10);
         app.apply(Update::Processes(Sample::new(Instant::now(), Some(list))));
@@ -381,6 +641,127 @@ mod tests {
         app.apply(Update::Processes(Sample::new(Instant::now(), Some(list))));
         let effect = run(&mut app, &[Action::Answer(true)]);
         assert!(matches!(effect, Some(Effect::Signal(target, _)) if target.id.pid == 7));
+    }
+
+    fn test_app(config: Config) -> App {
+        let settings = config.settings.clone();
+        App::new(
+            "host".into(),
+            config,
+            settings,
+            vec!["default".into(), "nord".into()],
+        )
+    }
+
+    fn list(processes: Vec<Process>) -> Update {
+        Update::Processes(Sample::new(Instant::now(), Some(processes)))
+    }
+
+    #[test]
+    fn pause_keeps_the_picture_and_collects_on() {
+        let mut app = app();
+        run(&mut app, &[Action::Pause]);
+        app.apply(list(vec![process(8, 1, "new", 5.0)]));
+        app.apply(Update::Failed(Source::System));
+        assert_eq!(app.processes.rows().len(), 2);
+        assert!(matches!(app.snapshot.cpu, Sample::Pending));
+        run(&mut app, &[Action::Pause]);
+        assert_eq!(app.processes.rows().len(), 1);
+        assert!(matches!(app.snapshot.cpu, Sample::Unavailable));
+    }
+
+    #[test]
+    fn details_follow_one_process_to_its_end() {
+        let mut app = app();
+        run(&mut app, &[Action::Move(1), Action::Details]);
+        assert_eq!(app.watched().unwrap().pid, 7);
+        app.apply(list(vec![
+            process(7, 1, "web", 40.0),
+            process(9, 1, "a", 99.0),
+        ]));
+        let details = app.details.as_ref().unwrap();
+        assert_eq!((details.process.cpu, details.cpu.len()), (Some(40.0), 2));
+        app.apply(list(vec![process(9, 1, "a", 99.0)]));
+        assert!(app.details.as_ref().unwrap().ended);
+        assert_eq!(app.watched(), None);
+        run(&mut app, &[Action::Cancel]);
+        assert_eq!((app.mode(), app.details.is_none()), (Mode::Normal, true));
+    }
+
+    #[test]
+    fn signal_from_the_details() {
+        let mut app = app();
+        run(
+            &mut app,
+            &[
+                Action::Move(1),
+                Action::Details,
+                Action::ChooseSignal,
+                Action::Accept,
+            ],
+        );
+        let effect = run(&mut app, &[Action::Answer(true)]);
+        assert!(matches!(effect, Some(Effect::Signal(target, _)) if target.id.pid == 7));
+    }
+
+    #[test]
+    fn followed_process_stays_selected() {
+        let mut app = app();
+        run(&mut app, &[Action::Move(1), Action::Follow]);
+        app.apply(list(vec![
+            process(7, 1, "web", 0.0),
+            process(9, 1, "a", 99.0),
+        ]));
+        assert!(app.processes.is_selected(&app.processes.rows()[1]));
+        app.apply(list(vec![process(9, 1, "a", 99.0)]));
+        assert!(app.processes.followed().unwrap().ended);
+        run(&mut app, &[Action::Move(1)]);
+        assert!(app.processes.followed().is_none());
+    }
+
+    #[test]
+    fn panels_and_presets() {
+        let mut app = app();
+        run(
+            &mut app,
+            &[Action::Move(1), Action::TogglePanel(Panel::Processes)],
+        );
+        assert_eq!(app.focus, Panel::Disks);
+        run(&mut app, &[Action::ChooseSignal]);
+        assert_eq!(app.mode(), Mode::Normal, "no signal to something invisible");
+        for panel in Panel::ALL {
+            if app.shows(panel) {
+                run(&mut app, &[Action::TogglePanel(panel)]);
+            }
+        }
+        assert_eq!(app.panels.len(), 1, "one always stays");
+        run(&mut app, &[Action::Preset(1)]);
+        assert_eq!(app.settings().preset, "processes");
+        assert_eq!(app.panels, [Panel::Cpu, Panel::Processes]);
+    }
+
+    #[test]
+    fn options_are_used_at_once_and_saved_on_request() {
+        let mut app = app();
+        // Interval, then theme.
+        let actions = [
+            Action::Options,
+            Action::Change(1),
+            Action::Move(1),
+            Action::Change(1),
+        ];
+        run(&mut app, &actions);
+        assert_eq!(app.interval(), Duration::from_secs(2));
+        let Some(Effect::Save(settings, keys)) = run(&mut app, &[Action::Save]) else {
+            panic!("nothing to save");
+        };
+        assert_eq!(
+            (&*settings.theme, keys),
+            ("nord", vec!["interval", "theme"])
+        );
+        app.saved(settings);
+        assert_eq!(run(&mut app, &[Action::Save]), None);
+        assert_eq!(app.mode(), Mode::Options);
     }
 
     #[test]

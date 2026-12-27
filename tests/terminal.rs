@@ -3,7 +3,9 @@
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::fd::OwnedFd;
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -16,7 +18,11 @@ const ENTER: &str = "\u{1b}[?1049h";
 const LEAVE: &str = "\u{1b}[?1049l";
 const SHOW_CURSOR: &str = "\u{1b}[?25h";
 
+static SESSIONS: AtomicU32 = AtomicU32::new(0);
+
 struct Session {
+    /// Directory for config and state, so that those of the user are not touched.
+    home: PathBuf,
     child: Child,
     controller: File,
     terminal: File,
@@ -40,12 +46,14 @@ impl Session {
         };
         tcsetwinsize(&terminal, size).unwrap();
         let end = || Stdio::from(OwnedFd::from(terminal.try_clone().unwrap()));
-        let state = std::env::temp_dir().join(format!("rstop-e2e-{}", std::process::id()));
+        let number = SESSIONS.fetch_add(1, Ordering::Relaxed);
+        let name = format!("rstop-e2e-{}-{number}", std::process::id());
+        let home = std::env::temp_dir().join(name);
         let child = Command::new(env!("CARGO_BIN_EXE_rstop"))
             .args(["--interval", "0.2", "--log-level", "off"])
             .env("TERM", "xterm-256color")
-            .env("XDG_CONFIG_HOME", &state)
-            .env("XDG_STATE_HOME", &state)
+            .env("XDG_CONFIG_HOME", &home)
+            .env("XDG_STATE_HOME", &home)
             .env_remove("NO_COLOR")
             .stdin(end())
             .stdout(end())
@@ -64,6 +72,7 @@ impl Session {
             }
         });
         Self {
+            home,
             child,
             controller,
             terminal,
@@ -109,6 +118,7 @@ impl Drop for Session {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.home);
     }
 }
 
@@ -127,6 +137,31 @@ fn signals_restore_the_terminal() {
         kill_process(pid, signal).unwrap();
         session.assert_clean_end(code);
     }
+}
+
+#[test]
+fn options_are_saved() {
+    let mut session = Session::running((80, 24));
+    session.controller.write_all(b"o").unwrap();
+    session.wait_for("OPTIONS");
+    // The last option is the sort column.
+    session.controller.write_all(b"jjjjjjjjls").unwrap();
+    session.wait_for("Saved in");
+    let config = std::fs::read_to_string(session.home.join("rstop/config.toml")).unwrap();
+    assert!(config.contains("\nsort = \"memory\"\n"), "{config}");
+    assert!(config.starts_with("# rsTOP configuration"));
+    session.controller.write_all(b"\x03").unwrap();
+    session.assert_clean_end(0);
+}
+
+#[test]
+fn default_config_is_printed() {
+    let output = Command::new(env!("CARGO_BIN_EXE_rstop"))
+        .arg("--default-config")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("interval = 1.0"));
 }
 
 #[test]

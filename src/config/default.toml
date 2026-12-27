@@ -1,0 +1,62 @@
+# rsTOP configuration
+#
+# Place this file at ~/.config/rstop/config.toml. All values are optional. The options
+# menu (key o) can change the settings above the first section; your comments stay.
+
+# Seconds between two updates, 0.1 to 60.
+interval = 1.0
+
+# "default", the name of a btop theme or the path of a .theme file. Names are searched in
+# ~/.config/rstop/themes, ~/.config/btop/themes and /usr/share/btop/themes.
+theme = "default"
+
+# Use the background color of the theme. false keeps the one of the terminal.
+theme_background = true
+
+# auto, never, 16, 256 or truecolor. Over SSH, auto often finds too few colors.
+color = "auto"
+
+# Characters for graphs: auto, braille or blocks.
+symbols = "auto"
+
+# Name of the preset to start with, see below.
+preset = "all"
+
+# Start with the process tree.
+tree = false
+
+# cpu, memory, time, pid, name, user, nice or command.
+sort = "cpu"
+
+# Temperature in °C that counts as 100 %. Without it, the limit of the sensor is used.
+# critical_temperature = 95
+
+# Color stops for all metrics, instead of the colors of the theme.
+# colors = [
+#     { percent = 0, color = "#4ec24e" },
+#     { percent = 50, color = "#e6d03c" },
+#     { percent = 75, color = "#f08c28" },
+#     { percent = 90, color = "#e63c3c" },
+# ]
+
+# The same for single metrics: cpu, memory, swap, gpu, temperature, disk and network.
+# [metric_colors]
+# temperature = [{ percent = 0, color = "#4060ff" }, { percent = 100, color = "#ff0000" }]
+
+# Speed in Mbit/s for interfaces that do not report one, such as Wi-Fi.
+# [link_speed]
+# wlan0 = 400
+
+# Presets for the keys p and P. Your own list replaces this one.
+# Panels: cpu, memory, disks, network, gpu and processes.
+# [[presets]]
+# name = "all"
+# panels = ["cpu", "memory", "disks", "network", "gpu", "processes"]
+#
+# [[presets]]
+# name = "processes"
+# panels = ["cpu", "processes"]
+#
+# [[presets]]
+# name = "system"
+# panels = ["cpu", "memory", "disks", "network", "gpu"]

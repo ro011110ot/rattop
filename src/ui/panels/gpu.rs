@@ -33,7 +33,7 @@ pub fn draw(view: &View, area: Rect, buf: &mut Buffer) {
         Some(first.source.label().into()),
     ]);
     let title = format!("GPU  {}", first.name);
-    let inner = frame(&title, note, false, view.theme, area, buf);
+    let inner = frame(&title, note, view.theme.borders.cpu, view.theme, area, buf);
     let wide = inner.width >= 90;
     let text_area = Rect {
         width: if wide { 44 } else { inner.width },

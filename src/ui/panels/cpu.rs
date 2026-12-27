@@ -3,8 +3,8 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 
-use super::{info, temperature};
-use crate::model::{Core, Cpu, Snapshot};
+use super::{info_within, temperature};
+use crate::model::{Core, Cpu, Fan, Snapshot};
 use crate::theme::Metric;
 use crate::ui::View;
 use crate::ui::format::{fit, percent};
@@ -13,7 +13,14 @@ use crate::ui::widgets::{Point, frame, graph, meter};
 pub fn draw(view: &View, area: Rect, buf: &mut Buffer) {
     let snapshot = &view.app.snapshot;
     let Some(cpu) = snapshot.cpu.get() else {
-        frame("CPU", Line::default(), false, view.theme, area, buf);
+        frame(
+            "CPU",
+            Line::default(),
+            view.theme.borders.cpu,
+            view.theme,
+            area,
+            buf,
+        );
         return;
     };
     let usage = cpu.usage.map(|usage| {
@@ -22,17 +29,21 @@ pub fn draw(view: &View, area: Rect, buf: &mut Buffer) {
     });
     let sensors = snapshot.sensors.get();
     let package = sensors.and_then(|sensors| sensors.package);
-    let note = info(vec![
+    let fans = sensors.and_then(|sensors| fans(&sensors.fans));
+    let parts = vec![
         view.age(&snapshot.cpu),
         usage,
         cpu.mhz.map(|mhz| clock(mhz).into()),
         package.map(|value| temperature(view, value)),
-    ]);
+        cpu.watts.map(|watts| format!("{watts:.1} W").into()),
+        fans.map(Into::into),
+    ];
+    let note = info_within(parts, usize::from(area.width).saturating_sub(14));
     let title = match cpu.name.as_deref().filter(|_| area.width >= 100) {
         Some(name) => format!("CPU  {name}"),
         None => "CPU".to_owned(),
     };
-    let inner = frame(&title, note, false, view.theme, area, buf);
+    let inner = frame(&title, note, view.theme.borders.cpu, view.theme, area, buf);
     let grid = Grid::new(cpu.cores.len(), inner);
     let details_width = grid.width().min(inner.width);
     let left = inner.width.saturating_sub(details_width + 1);
@@ -55,6 +66,24 @@ pub fn draw(view: &View, area: Rect, buf: &mut Buffer) {
         ..inner
     };
     cores(view, cpu, &grid, details, buf);
+}
+
+/// `fan 2900 rpm`, or all turning fans of a desktop computer.
+fn fans(fans: &[Fan]) -> Option<String> {
+    let turning: Vec<_> = fans.iter().filter(|fan| fan.rpm > 0).collect();
+    match (&turning[..], fans) {
+        (_, []) => None,
+        ([], [..]) => Some("fan off".into()),
+        ([fan], _) => Some(format!("fan {} rpm", fan.rpm)),
+        (several, _) => {
+            let name = |fan: &&Fan| match &*fan.name {
+                "" => fan.rpm.to_string(),
+                name => format!("{name} {}", fan.rpm),
+            };
+            let speeds: Vec<_> = several.iter().map(name).collect();
+            Some(format!("fans {} rpm", speeds.join(", ")))
+        }
+    }
 }
 
 fn clock(mhz: u32) -> String {
@@ -222,6 +251,19 @@ mod tests {
     fn grid(cores: usize, width: u16, height: u16) -> (Cell, u16) {
         let grid = Grid::new(cores, Rect::new(0, 0, width, height));
         (grid.cell, grid.columns)
+    }
+
+    #[test]
+    fn unused_fan_headers_are_not_shown() {
+        let fan = |name: &str, rpm| Fan {
+            name: name.into(),
+            rpm,
+        };
+        assert_eq!(fans(&[]), None);
+        assert_eq!(fans(&[fan("", 0)]).unwrap(), "fan off");
+        assert_eq!(fans(&[fan("", 0), fan("", 900)]).unwrap(), "fan 900 rpm");
+        let two = [fan("rear", 800), fan("", 900)];
+        assert_eq!(fans(&two).unwrap(), "fans rear 800, 900 rpm");
     }
 
     #[test]

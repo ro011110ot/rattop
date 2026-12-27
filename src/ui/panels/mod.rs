@@ -58,3 +58,17 @@ fn info(parts: Vec<Option<Span<'static>>>) -> Line<'static> {
     }
     line
 }
+
+/// Like `info`, but leaves out parts that do not fit. The most important come first.
+fn info_within(parts: Vec<Option<Span<'static>>>, room: usize) -> Line<'static> {
+    let mut used = 0;
+    let fitting = parts.into_iter().flatten().filter(|part| {
+        let width = part.width() + if used > 0 { 2 } else { 0 };
+        let fits = used + width <= room;
+        if fits {
+            used += width;
+        }
+        fits
+    });
+    info(fitting.map(Some).collect())
+}

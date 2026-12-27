@@ -9,6 +9,7 @@ use std::time::Instant;
 use procfs::FromRead;
 use procfs::process::Stat;
 
+use super::cpu::uptime;
 use super::rate::{Now, RateClock, delta};
 use super::{Collector, Roots, Update, read_text};
 use crate::model::{Process, ProcessId, Sample};
@@ -36,11 +37,13 @@ pub struct ProcessCollector {
     buffer: Vec<u8>,
     ticks_per_second: f64,
     page_size: u64,
+    roots: Roots,
 }
 
 impl ProcessCollector {
     pub fn new(roots: &Roots) -> Self {
         Self {
+            roots: roots.clone(),
             proc: roots.proc.clone(),
             users: Users::new(roots),
             known: HashMap::new(),
@@ -61,6 +64,7 @@ impl ProcessCollector {
             }
         };
         let seconds = self.clock.tick(now);
+        let uptime = uptime(&self.roots);
         self.round = self.round.wrapping_add(1);
         self.users.next_round();
         let mut known = HashMap::with_capacity(self.known.len());
@@ -71,7 +75,10 @@ impl ProcessCollector {
                 continue;
             }
             // Processes that end while we read them are simply left out.
-            if let Some((process, state)) = self.read(&entry.path(), seconds) {
+            let path = entry.path();
+            if let Some((mut process, state)) = self.read(&path, seconds) {
+                let start = process.id.start_time as f64 / self.ticks_per_second;
+                process.age = uptime.map(|uptime| (uptime - start).max(0.0));
                 known.insert(process.id, state);
                 processes.push(process);
             }
@@ -119,6 +126,7 @@ impl ProcessCollector {
             nice: stat.nice,
             cpu,
             cpu_time: ticks as f64 / self.ticks_per_second,
+            age: None,
             memory: stat.rss * self.page_size,
         };
         Some((process, known))
@@ -142,7 +150,7 @@ fn command_line(process: &Path) -> String {
 }
 
 /// A process chooses its own name, so it must not reach the terminal as an escape code.
-fn clean(text: &str) -> String {
+pub fn clean(text: &str) -> String {
     let text = text.replace(char::is_control, " ");
     text.trim_end().to_owned()
 }
@@ -233,6 +241,17 @@ mod tests {
         assert_eq!(&*sample[0].command, "/bin/web (x) server --flag");
         assert_eq!(sample[0].memory, 7 * collector.page_size);
         assert_eq!(sample[0].nice, -5);
+    }
+
+    #[test]
+    fn age_since_the_start() {
+        let tree = Tree::new();
+        process(&tree, 10, "a", 1, 500);
+        tree.file("proc/uptime", "65.0 10.0\n");
+        let mut collector = ProcessCollector::new(&tree.roots());
+        let sample = collector.sample(at(1)).unwrap();
+        let started = 500.0 / collector.ticks_per_second;
+        assert_eq!(sample[0].age, Some(65.0 - started));
     }
 
     #[test]
