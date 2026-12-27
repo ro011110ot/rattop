@@ -1,3 +1,3 @@
-fn main() {
-    println!("Hello, world!");
-}
+mod collect;
+mod model;
+fn main() {}

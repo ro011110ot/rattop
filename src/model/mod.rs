@@ -1,0 +1,367 @@
+//! Plain data. Everything that can be missing is an `Option`; nothing here does I/O.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
+use std::time::Instant;
+
+/// One part of a snapshot. Parts are collected by different threads, so each has its age.
+#[derive(Debug)]
+pub enum Sample<T> {
+    /// Nothing has arrived yet.
+    Pending,
+    Ready {
+        at: Instant,
+        data: Arc<T>,
+    },
+    /// The source does not exist or its collector failed.
+    Unavailable,
+}
+
+impl<T> Clone for Sample<T> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Pending => Self::Pending,
+            Self::Ready { at, data } => Self::Ready {
+                at: *at,
+                data: Arc::clone(data),
+            },
+            Self::Unavailable => Self::Unavailable,
+        }
+    }
+}
+
+impl<T> Sample<T> {
+    pub fn new(at: Instant, data: Option<T>) -> Self {
+        match data {
+            Some(data) => Self::Ready {
+                at,
+                data: Arc::new(data),
+            },
+            None => Self::Unavailable,
+        }
+    }
+
+    pub fn get(&self) -> Option<&T> {
+        match self {
+            Self::Ready { data, .. } => Some(data),
+            _ => None,
+        }
+    }
+
+    pub fn at(&self) -> Option<Instant> {
+        match self {
+            Self::Ready { at, .. } => Some(*at),
+            _ => None,
+        }
+    }
+}
+
+/// The state of the whole system at one moment. Cloning is cheap.
+#[derive(Clone, Debug)]
+pub struct Snapshot {
+    pub cpu: Sample<Cpu>,
+    pub memory: Sample<Memory>,
+    pub disks: Sample<Vec<Disk>>,
+    pub filesystems: Sample<Vec<Filesystem>>,
+    pub network: Sample<Vec<Interface>>,
+    pub sensors: Sample<Sensors>,
+    pub gpus: Sample<Vec<Gpu>>,
+    pub processes: Sample<Vec<Process>>,
+}
+
+impl Default for Snapshot {
+    fn default() -> Self {
+        Self {
+            cpu: Sample::Pending,
+            memory: Sample::Pending,
+            disks: Sample::Pending,
+            filesystems: Sample::Pending,
+            network: Sample::Pending,
+            sensors: Sample::Pending,
+            gpus: Sample::Pending,
+            processes: Sample::Pending,
+        }
+    }
+}
+
+/// Past snapshots, oldest first. Graphs are derived from it, so a panel can be drawn for
+/// any moment by passing a shorter history.
+#[derive(Debug)]
+pub struct History {
+    entries: VecDeque<Snapshot>,
+    capacity: usize,
+}
+
+impl History {
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            entries: VecDeque::with_capacity(capacity),
+            capacity: capacity.max(1),
+        }
+    }
+
+    /// Stores a snapshot without its process list, which would need most of the memory.
+    pub fn push(&mut self, snapshot: &Snapshot) {
+        if self.entries.len() == self.capacity {
+            self.entries.pop_front();
+        }
+        self.entries.push_back(Snapshot {
+            processes: Sample::Pending,
+            ..snapshot.clone()
+        });
+    }
+
+    /// Newest first.
+    pub fn newest(&self) -> impl Iterator<Item = &Snapshot> {
+        self.entries.iter().rev()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Cpu {
+    pub name: Option<Arc<str>>,
+    /// Percent, like every other usage value.
+    pub usage: Option<f64>,
+    pub shares: Option<CpuShares>,
+    pub cores: Vec<Core>,
+    /// Average over all cores.
+    pub mhz: Option<u32>,
+    pub load: Option<[f32; 3]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CpuShares {
+    pub user: f64,
+    pub system: f64,
+    pub iowait: f64,
+    pub steal: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Core {
+    /// Logical CPU number of the kernel.
+    pub id: usize,
+    pub usage: Option<f64>,
+    pub mhz: Option<u32>,
+    pub location: Option<CoreLocation>,
+}
+
+/// Physical position, used to find the temperature sensor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct CoreLocation {
+    pub package: u32,
+    pub core: u32,
+}
+
+/// Bytes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Memory {
+    pub total: u64,
+    pub available: Option<u64>,
+    pub cached: Option<u64>,
+    pub swap_total: u64,
+    pub swap_free: u64,
+    pub zram: Option<Zram>,
+    /// ZFS cache. The kernel counts it as used.
+    pub arc: Option<u64>,
+}
+
+impl Memory {
+    pub fn used(&self) -> Option<u64> {
+        Some(self.total.saturating_sub(self.available?))
+    }
+
+    pub fn used_percent(&self) -> Option<f64> {
+        percent(self.used()?, self.total)
+    }
+
+    pub fn swap_used(&self) -> u64 {
+        self.swap_total.saturating_sub(self.swap_free)
+    }
+
+    pub fn swap_percent(&self) -> Option<f64> {
+        percent(self.swap_used(), self.swap_total)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Zram {
+    pub original: u64,
+    pub stored: u64,
+}
+
+/// A whole block device. Rates are bytes per second.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Disk {
+    pub name: Arc<str>,
+    pub read: Option<f64>,
+    pub write: Option<f64>,
+    /// Share of time with at least one request in flight.
+    pub busy: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Filesystem {
+    /// Name of the disk, ZFS pool or server this file system belongs to.
+    pub disk: Arc<str>,
+    pub mount: String,
+    /// Further mounts of the same device, such as Btrfs subvolumes.
+    pub more_mounts: usize,
+    pub usage: Option<Usage>,
+    /// The file system does not answer; `usage` is an old value.
+    pub stalled: bool,
+}
+
+/// Bytes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Usage {
+    pub total: u64,
+    pub used: u64,
+    /// Available to normal users.
+    pub available: u64,
+}
+
+impl Usage {
+    /// Like `df`: space reserved for root does not count as available.
+    pub fn percent(&self) -> Option<f64> {
+        percent(self.used, self.used + self.available)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Interface {
+    pub name: Arc<str>,
+    pub physical: bool,
+    pub up: bool,
+    /// Bytes per second.
+    pub link_speed: Option<f64>,
+    pub down: Option<f64>,
+    pub up_rate: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sensors {
+    pub package: Option<Temperature>,
+    pub cores: HashMap<CoreLocation, Temperature>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Temperature {
+    pub celsius: f64,
+    pub critical: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GpuSource {
+    /// All engines, through the performance counters of the kernel.
+    Pmu,
+    /// Only processes of the current user, through `fdinfo`.
+    OwnProcesses,
+    Sysfs,
+    #[cfg_attr(not(feature = "nvidia"), allow(dead_code))]
+    Nvml,
+}
+
+impl GpuSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Pmu => "i915 PMU",
+            Self::OwnProcesses => "fdinfo, own processes",
+            Self::Sysfs => "sysfs",
+            Self::Nvml => "NVML",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gpu {
+    pub name: Arc<str>,
+    pub source: GpuSource,
+    /// Usage of the busiest engine.
+    pub usage: Option<f64>,
+    pub engines: Vec<Engine>,
+    pub mhz: Option<u32>,
+    pub max_mhz: Option<u32>,
+    pub temperature: Option<Temperature>,
+    pub watts: Option<f64>,
+    /// Dedicated memory, used and total. Integrated GPUs have none.
+    pub memory: Option<(u64, u64)>,
+    pub hint: Option<&'static str>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Engine {
+    pub name: Arc<str>,
+    pub usage: Option<f64>,
+}
+
+/// A PID alone can be reused; together with the start time it is unique.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ProcessId {
+    pub pid: i32,
+    /// Clock ticks since boot.
+    pub start_time: u64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Process {
+    pub id: ProcessId,
+    pub parent: i32,
+    pub name: Arc<str>,
+    pub command: Arc<str>,
+    pub user: Arc<str>,
+    pub state: char,
+    pub nice: i64,
+    /// Percent of one core.
+    pub cpu: Option<f64>,
+    /// Seconds.
+    pub cpu_time: f64,
+    pub memory: u64,
+}
+
+pub fn percent(part: u64, total: u64) -> Option<f64> {
+    (total > 0).then(|| part as f64 / total as f64 * 100.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_counts_cache_as_available() {
+        let memory = Memory {
+            total: 1000,
+            available: Some(750),
+            cached: Some(500),
+            ..Memory::default()
+        };
+        assert_eq!(memory.used_percent(), Some(25.0));
+        assert_eq!(memory.swap_percent(), None, "no swap is not 0 %");
+    }
+
+    #[test]
+    fn missing_available_memory_is_not_zero() {
+        let memory = Memory {
+            total: 1000,
+            ..Memory::default()
+        };
+        assert_eq!(memory.used_percent(), None);
+    }
+
+    #[test]
+    fn history_drops_the_oldest() {
+        let mut history = History::new(2);
+        for mhz in 1..=3 {
+            let cpu = Cpu {
+                mhz: Some(mhz),
+                ..Cpu::default()
+            };
+            history.push(&Snapshot {
+                cpu: Sample::new(Instant::now(), Some(cpu)),
+                ..Snapshot::default()
+            });
+        }
+        let values: Vec<_> = history.newest().map(|s| s.cpu.get().unwrap().mhz).collect();
+        assert_eq!(values, [Some(3), Some(2)]);
+    }
+}
