@@ -21,5 +21,11 @@ The RSS of btop comes from a run with its default interval of 2 s.
 - The comparison is not exact: the installed btop has `cap_perfmon` and reads the GPU
   through the PMU, while rsTOP goes through `fdinfo` of all own processes.
 
+## After phase 4
+
+Same day and method, 20 s, about 420 processes, without `cap_perfmon`: 1.4 % at 200x50 and
+1.8 % at 400x100, RSS 6.9 and 9.6 MiB. The new features cost nothing measurable while they
+are not in use. With `cap_perfmon`, phase 3 needed 1.0 % at 200x50.
+
 Ideas for phase 6: keep `stat` files open between rounds, and search for GPU clients less
 often.

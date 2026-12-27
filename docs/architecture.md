@@ -1,24 +1,28 @@
-# Architecture (phase 2)
+# Architecture
 
 ## Modules
 
 ```text
 src/
-├── main.rs          # CLI, terminal setup, wiring only
+├── main.rs          # wiring, main loop, everything with side effects
+├── cli.rs  tui.rs  logging.rs  control.rs   # control.rs sends signals
 ├── app/
-│   ├── mod.rs       # App state: latest snapshot, view (live or rewind), focus, dialogs
-│   ├── action.rs    # Action enum
-│   ├── update.rs    # update(&mut App, Action) -> Option<Effect>
-│   └── processes.rs # sort, filter, tree, selection by ProcessId
+│   ├── mod.rs       # App state, Action, Effect, dialogs, pause, visible panels
+│   ├── processes.rs # sort, filter, tree, selection and following by ProcessId
+│   ├── details.rs   # the process in the details window
+│   └── options.rs   # settings of the options menu
 ├── collect/
-│   ├── mod.rs       # Collector trait, scheduler, status
+│   ├── mod.rs       # Collector trait, threads
+│   ├── pace.rs      # the interval, which can change while collectors wait
 │   ├── rate.rs      # the only place that turns counters into rates
-│   ├── cpu.rs  mem.rs  disk.rs  mounts.rs  net.rs  sensors.rs  battery.rs  process.rs
+│   ├── perf.rs      # performance events, for i915 and RAPL
+│   ├── cpu.rs  memory.rs  disk.rs  mounts.rs  network.rs  process.rs  details.rs
+│   ├── power.rs  sensors.rs  battery.rs
 │   └── gpu/         # GpuBackend trait; intel.rs, amd.rs, nvidia.rs (feature)
-├── model/           # plain snapshot types, history ring buffer, string table
-├── ui/              # layout, one module per panel, graph and meter widgets
-├── theme/           # percent -> color, color depth; btop theme parser (phase 4)
-├── config/
+├── model/           # plain snapshot types, history ring buffer
+├── ui/              # layout, one module per panel, windows, graph and meter widgets
+├── theme/           # percent -> color, color depth, btop theme files
+├── config/          # default.toml (template), reading with line numbers, saving
 └── input/           # keys and mouse -> Action
 ```
 
@@ -37,6 +41,7 @@ save the config) instead of doing I/O. `main` hands effects to a small executor.
 | Processes | `/proc/<pid>`, later I/O and `fdinfo` | set interval |
 | Sensors | hwmon, battery; can be slow on some hardware | set interval, at least 1 s |
 | GPU | Active backend | set interval |
+| Details | One process in the details window; its memory map can block | set interval |
 | Mounts | One short thread per mount for `statvfs`, at most one call in flight | 5 s |
 
 - All threads send to one bounded channel (64 messages). Collectors use `try_send` and
@@ -67,9 +72,8 @@ struct Snapshot {
 }
 
 enum Sample<T> {
+    Pending,
     Ready { at: Instant, data: Arc<T> },
-    Stale { at: Instant, data: Arc<T> },
-    MissingPrivileges(Hint),
     Unavailable,
 }
 
@@ -95,6 +99,30 @@ struct ProcessId { pid: u32, start_time: u64 }
 - `CLOCK_BOOTTIME` against `CLOCK_MONOTONIC` shows whether the system was suspended. Then
   the first sample only sets a new base, and the graph shows a gap.
 - A late sample on a busy system stays valid, because it is divided by the real time.
+
+## Settings
+
+- Order: defaults, `config.toml`, command line, changes in the program.
+- `App::settings()` is what is in use. `main` compares it with what it used last and then
+  changes the interval, theme or color depth.
+- The template is the only list of defaults for users. Tests check that it parses to the
+  same values as `Config::default()`, and that its commented examples are valid.
+- Saving writes only the settings that differ from the file, through `toml_edit`, so
+  comments stay. The result is parsed before it replaces the file. Links are kept.
+- An unknown theme in the file leads to a message and the default theme, because the same
+  file may be used on a server without btop. With `--theme` it is an error.
+
+## Themes
+
+btop has three colors per gradient, for 0, 50 and 100 %. We place them at 0, 50 and 90 %
+with a mixed color at 75 %, so that a theme warns as early as our own colors do.
+`colors` and `metric_colors` in the config win over the theme. The dimmed text is derived
+from the text color, so that its contrast is similar in all themes.
+
+## Pause
+
+The collectors go on. The app keeps the newest data aside, and the panels show the old
+snapshot and history. Continuing swaps them, so the graphs have no gap.
 
 ## Processes and signals
 
@@ -144,6 +172,7 @@ needed 0.6 % of one core in our short measurement, so matching btop is the harde
 
 - Collectors get their root path; tests build small trees in
   a temporary directory (`collect/testing.rs`).
-- `rate.rs` and `update.rs` are pure functions and get unit tests without a terminal.
+- `rate.rs` and `app/` do no I/O and get unit tests without a terminal.
 - `TestBackend` snapshots for 80x24, 120x40 and 400x60, plus tiny sizes.
-- One end-to-end test in a pseudo-terminal: start, quit, SIGTERM, terminal restored.
+- End-to-end tests in a pseudo-terminal: start, quit, signals, terminal restored, options
+  saved.
