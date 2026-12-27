@@ -576,6 +576,51 @@ pub struct ProcessDetails {
     pub cgroup: Option<String>,
 }
 
+/// How the kernel orders the disk requests of a process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IoPriority {
+    /// Follows the nice value.
+    Automatic,
+    /// 0 is the highest.
+    Realtime(u8),
+    BestEffort(u8),
+    Idle,
+}
+
+impl IoPriority {
+    /// What can be chosen. Realtime needs root and can block all others, so it is only
+    /// shown if something else has set it.
+    pub const CHOICES: [Self; 10] = [
+        Self::Automatic,
+        Self::BestEffort(0),
+        Self::BestEffort(1),
+        Self::BestEffort(2),
+        Self::BestEffort(3),
+        Self::BestEffort(4),
+        Self::BestEffort(5),
+        Self::BestEffort(6),
+        Self::BestEffort(7),
+        Self::Idle,
+    ];
+
+    pub fn text(self) -> String {
+        match self {
+            Self::Automatic => "automatic".into(),
+            Self::Realtime(level) => format!("realtime {level}"),
+            Self::BestEffort(level) => format!("best effort {level}"),
+            Self::Idle => "idle".into(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Priority {
+    /// -20 to 19, the lowest number is the highest priority.
+    pub nice: i32,
+    /// `None` if it could not be read.
+    pub io: Option<IoPriority>,
+}
+
 pub fn percent(part: u64, total: u64) -> Option<f64> {
     (total > 0).then(|| part as f64 / total as f64 * 100.0)
 }

@@ -211,7 +211,8 @@ fn footer(view: &View, area: Rect, buf: &mut Buffer) {
         return Line::styled(message.text.clone(), style).render(area, buf);
     }
     if app.mode() == Mode::Details {
-        let hints = "Up Down scroll  x signal  F follow  Space pause  Esc close";
+        let hints =
+            "Up Down scroll  x signal  z freeze  n priority  F follow  Space pause  Esc close";
         return Line::styled(hints, theme.dim).render(area, buf);
     }
     if app.rewound_to().is_some() {
@@ -235,6 +236,8 @@ fn footer(view: &View, area: Rect, buf: &mut Buffer) {
         ("c", "groups"),
         ("Enter", "details"),
         ("Space", "pause"),
+        ("z", "freeze"),
+        ("n", "priority"),
         ("o", "options"),
         ("p", "preset"),
         ("F", "follow"),

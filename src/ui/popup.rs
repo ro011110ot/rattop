@@ -6,14 +6,15 @@ use ratatui::widgets::{Clear, Widget};
 use super::View;
 use super::format::{duration, fit, optional, percent, size, span, wrap};
 use super::widgets::{Point, frame, graph};
-use crate::app::{App, Details, Dialog, SIGNALS, Setting, Signal, Target};
+use crate::app::{App, Change, Details, Dialog, SIGNALS, Setting, Target};
+use crate::model::Priority;
 use crate::theme::Metric;
 
 /// Size of the details window without its border.
 const DETAILS_WIDTH: u16 = 100;
 const DETAILS_GRAPH: u16 = 4;
 
-const HELP: [(&str, &str); 47] = [
+const HELP: [(&str, &str); 51] = [
     ("Up Down  j k", "select a process"),
     ("PgUp PgDn  Ctrl-U Ctrl-D", "one page"),
     ("Home End  g G", "first, last"),
@@ -23,6 +24,8 @@ const HELP: [(&str, &str); 47] = [
     ("Enter", "details of the process, or open a group"),
     ("F", "follow the process in the list"),
     ("x", "send a signal, asks first"),
+    ("z", "freeze or continue, asks first"),
+    ("n", "CPU and disk priority, asks first"),
     ("s  S", "next, previous sort column"),
     ("r", "reverse the order"),
     ("e", "tree"),
@@ -59,6 +62,8 @@ const HELP: [(&str, &str); 47] = [
     ("DISK/s", "n/a: belongs to another user"),
     ("Groups", "shared memory counts several times"),
     ("GPU%", "empty: no known use of the GPU"),
+    ("Disk priority", "only some I/O schedulers use it,"),
+    ("", "  such as BFQ and mq-deadline"),
     ("Watts", "CPU packages; needs cap_perfmon"),
     ("Battery", "+ charging, - discharging"),
 ];
@@ -73,11 +78,17 @@ pub fn draw(view: &View, dialog: &Dialog, buf: &mut Buffer) {
         }
         Dialog::Options { selected } => options(view, *selected, buf),
         Dialog::Signals { target, selected } => signals(view, target, *selected, buf),
+        Dialog::Priority {
+            target,
+            new,
+            io_selected,
+            ..
+        } => priority(view, target, *new, *io_selected, buf),
         Dialog::Confirm {
             target,
-            signal,
+            change,
             yes,
-        } => confirm(view, target, *signal, *yes, buf),
+        } => confirm(view, target, *change, *yes, buf),
     }
 }
 
@@ -305,28 +316,81 @@ fn signals(view: &View, target: &Target, selected: usize, buf: &mut Buffer) {
     }
 }
 
-fn confirm(view: &View, target: &Target, signal: Signal, yes: bool, buf: &mut Buffer) {
+fn priority(view: &View, target: &Target, new: Priority, io_selected: bool, buf: &mut Buffer) {
     let theme = view.theme;
-    let inner = window(view, "CONFIRM", 56, 4, buf);
+    let title = format!("PRIORITY OF {} (PID {})", target.name, target.id.pid);
+    let inner = window(view, &title, 60, 5, buf);
+    let line = |name: &'static str, value: String, note: &'static str| {
+        Line::from(vec![
+            Span::styled(format!("{name:<11}"), theme.key),
+            format!("< {value:<13} > ").into(),
+            Span::styled(note, theme.dim),
+        ])
+    };
+    let io = optional(new.io, |io| io.text());
+    let lines = [
+        line("CPU (nice)", new.nice.to_string(), "19 is the lowest"),
+        line("disk", io, "7 is lower than 0"),
+        Line::default(),
+        Line::styled(
+            "Usually only root can lower the nice value again.",
+            theme.dim,
+        ),
+        Line::styled("Left Right change   Enter continue   Esc close", theme.dim),
+    ];
+    for (index, (row, text)) in inner.rows().zip(lines).enumerate() {
+        text.render(row, buf);
+        if index == usize::from(io_selected) {
+            buf.set_style(row, theme.selected);
+        }
+    }
+}
+
+fn confirm(view: &View, target: &Target, change: Change, yes: bool, buf: &mut Buffer) {
+    let theme = view.theme;
     let button = |text: &'static str, active: bool| {
         Span::styled(text, if active { theme.selected } else { theme.dim })
     };
-    let lines = [
-        Line::from(vec![
-            "Send ".into(),
-            Span::styled(signal.name, theme.warning),
-            " to PID ".into(),
-            Span::styled(target.id.pid.to_string(), theme.title),
-            "?".into(),
-        ]),
-        Line::styled(target.name.to_string(), theme.title),
-        Line::default(),
-        Line::from(vec![
-            button("  [y] Yes  ", yes),
-            "   ".into(),
-            button("  [n] No  ", !yes),
-        ]),
-    ];
+    let pid = Span::styled(target.id.pid.to_string(), theme.title);
+    let name = Line::styled(target.name.to_string(), theme.title);
+    let mut lines = match change {
+        Change::Signal(signal) => vec![
+            Line::from(vec![
+                "Send ".into(),
+                Span::styled(signal.name, theme.warning),
+                " to PID ".into(),
+                pid,
+                "?".into(),
+            ]),
+            name,
+            Line::styled(signal.meaning, theme.dim),
+        ],
+        Change::Priority { old, new } => {
+            let mut lines = vec![
+                Line::from(vec!["Change the priority of PID ".into(), pid, "?".into()]),
+                name,
+            ];
+            let mut add = |name: &str, old: String, new: String| {
+                if old != new {
+                    lines.push(Line::from(vec![
+                        format!("{name} {old} -> ").into(),
+                        Span::styled(new, theme.warning),
+                    ]));
+                }
+            };
+            add("nice", old.nice.to_string(), new.nice.to_string());
+            let io = |priority: Priority| optional(priority.io, |io| io.text());
+            add("disk", io(old), io(new));
+            lines
+        }
+    };
+    lines.push(Line::default());
+    lines.push(Line::from(vec![
+        button("  [y] Yes  ", yes),
+        "   ".into(),
+        button("  [n] No  ", !yes),
+    ]));
+    let inner = window(view, "CONFIRM", 56, lines.len(), buf);
     for (row, line) in inner.rows().zip(lines) {
         line.render(row, buf);
     }

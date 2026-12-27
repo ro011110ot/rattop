@@ -1381,6 +1381,7 @@ dependencies = [
  "anyhow",
  "clap",
  "insta",
+ "libc",
  "nvml-wrapper",
  "perf-event-open-sys",
  "procfs",

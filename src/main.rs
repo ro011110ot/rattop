@@ -29,6 +29,7 @@ use app::{App, Effect, Target};
 use cli::Args;
 use collect::{Pace, Roots, Update, Watched};
 use config::{Config, Settings};
+use model::Priority;
 use notify::Notifier;
 use theme::{Palette, Theme};
 use tui::Tui;
@@ -203,6 +204,10 @@ impl Program {
                     Some(Effect::Quit) => return Ok(ControlFlow::Break(None)),
                     Some(Effect::Suspend) => return self.suspend(receiver),
                     Some(Effect::Signal(target, signal)) => self.signal(&target, signal),
+                    Some(Effect::ReadPriority(target)) => self.read_priority(target),
+                    Some(Effect::SetPriority(target, old, new)) => {
+                        self.set_priority(&target, old, new);
+                    }
                     Some(Effect::Save(settings, keys)) => self.save(settings, &keys),
                     None => {}
                 }
@@ -291,7 +296,7 @@ impl Program {
 
     fn signal(&mut self, target: &Target, signal: app::Signal) {
         let result = control::send_signal(&self.roots.proc, target.id, signal.number);
-        let who = format!("{} (PID {})", target.name, target.id.pid);
+        let who = who(target);
         let (text, is_error) = match result {
             Ok(()) => (format!("{} sent to {who}", signal.name), false),
             Err(error) => (
@@ -300,6 +305,47 @@ impl Program {
             ),
         };
         self.app.show_message(text, is_error, Instant::now());
+    }
+
+    fn read_priority(&mut self, target: Target) {
+        match control::priority(&self.roots.proc, target.id) {
+            Ok(priority) => self.app.show_priority(target, priority),
+            Err(error) => {
+                let text = format!("Priority of {}: {error:#}", who(&target));
+                self.app.show_message(text, true, Instant::now());
+            }
+        }
+    }
+
+    fn set_priority(&mut self, target: &Target, old: Priority, new: Priority) {
+        let nice = (old.nice != new.nice).then_some(new.nice);
+        let io = new.io.filter(|_| old.io != new.io);
+        let proc = &self.roots.proc;
+        let mut done = Vec::new();
+        let mut result = Ok(());
+        if let Some(nice) = nice {
+            result = control::set_nice(proc, target.id, nice);
+            if result.is_ok() {
+                done.push(format!("nice {nice}"));
+            }
+        }
+        if let (Some(io), Ok(())) = (io, &result) {
+            result = control::set_io_priority(proc, target.id, io);
+            if result.is_ok() {
+                done.push(format!("disk {}", io.text()));
+            }
+        }
+        let who = who(target);
+        let mut text = format!("{who}: {}", done.join(", "));
+        if let Err(error) = &result {
+            let kept = if done.is_empty() {
+                ""
+            } else {
+                ", the rest failed: "
+            };
+            text = format!("{text}{kept}{error:#}");
+        }
+        self.app.show_message(text, result.is_err(), Instant::now());
     }
 
     fn suspend(&mut self, receiver: &Receiver<Message>) -> Result<ControlFlow<Option<i32>>> {
@@ -321,6 +367,10 @@ impl Program {
         self.tui.enter_again()?;
         Ok(ControlFlow::Continue(()))
     }
+}
+
+fn who(target: &Target) -> String {
+    format!("{} (PID {})", target.name, target.id.pid)
 }
 
 fn spawn_input(sender: SyncSender<Message>) -> std::io::Result<()> {

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use crate::collect::{Source, Update};
 use crate::config::{Config, Settings};
-use crate::model::{History, Panel, Process, ProcessId, Sample, Snapshot};
+use crate::model::{History, IoPriority, Panel, Priority, Process, ProcessId, Sample, Snapshot};
 use alarms::Alarms;
 use options::{step, step_interval};
 use recorder::Recorder;
@@ -21,6 +21,7 @@ pub use alarms::{Notice, Rule};
 pub use details::Details;
 pub use options::Setting;
 pub use processes::{GroupRow, ProcessView, Row, SortKey};
+use signals::{CONTINUE, FREEZE};
 pub use signals::{SIGNALS, Signal};
 
 /// Enough for a graph of 400 columns with two samples each.
@@ -55,6 +56,9 @@ pub enum Action {
     Cancel,
     ClearFilter,
     ChooseSignal,
+    /// Freeze the process, or continue it if it is frozen.
+    Freeze,
+    Priority,
     Details,
     Follow,
     Pause,
@@ -79,6 +83,10 @@ pub enum Effect {
     Quit,
     Suspend,
     Signal(Target, Signal),
+    /// Read the priority and pass it to `App::show_priority`.
+    ReadPriority(Target),
+    /// Change it from the first to the second.
+    SetPriority(Target, Priority, Priority),
     /// Write these settings into the config file.
     Save(Settings, Vec<&'static str>),
 }
@@ -87,6 +95,13 @@ pub enum Effect {
 pub struct Target {
     pub id: ProcessId,
     pub name: Arc<str>,
+}
+
+/// What a question is about.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Change {
+    Signal(Signal),
+    Priority { old: Priority, new: Priority },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -105,9 +120,16 @@ pub enum Dialog {
         target: Target,
         selected: usize,
     },
+    Priority {
+        target: Target,
+        old: Priority,
+        new: Priority,
+        /// The disk instead of the nice value.
+        io_selected: bool,
+    },
     Confirm {
         target: Target,
-        signal: Signal,
+        change: Change,
         yes: bool,
     },
 }
@@ -121,6 +143,7 @@ pub enum Mode {
     Details,
     Options,
     Signals,
+    Priority,
     Confirm,
 }
 
@@ -271,6 +294,7 @@ impl App {
             Some(Dialog::Details { .. }) => Mode::Details,
             Some(Dialog::Options { .. }) => Mode::Options,
             Some(Dialog::Signals { .. }) => Mode::Signals,
+            Some(Dialog::Priority { .. }) => Mode::Priority,
             Some(Dialog::Confirm { .. }) => Mode::Confirm,
             None if self.processes.is_editing() => Mode::Filter,
             None => Mode::Normal,
@@ -524,14 +548,11 @@ impl App {
             Action::Cancel => self.processes.cancel(),
             Action::ClearFilter => self.processes.clear_filter(),
             Action::Help => self.dialog = Some(Dialog::Help { offset: 0 }),
-            Action::ChooseSignal => {
+            Action::ChooseSignal | Action::Freeze | Action::Priority => {
                 if self.rewound_to().is_some() {
                     self.show_message(PAST.into(), false, now);
-                } else if let Some((target, _)) = self.selected(now) {
-                    self.dialog = Some(Dialog::Signals {
-                        target,
-                        selected: 0,
-                    });
+                } else if let Some((target, process)) = self.selected(now) {
+                    return self.control(action, target, process.state);
                 }
             }
             Action::Details => {
@@ -615,15 +636,12 @@ impl App {
             (Dialog::Details { offset }, Action::Page(pages)) => {
                 *offset = offset.saturating_add_signed(pages * 10);
             }
-            (Dialog::Details { .. }, Action::ChooseSignal) if self.rewound_to().is_some() => {
+            (Dialog::Details { .. }, Action::ChooseSignal | Action::Freeze | Action::Priority) => {
+                if self.rewound_to().is_none() {
+                    let details = self.details.take()?;
+                    return self.control(action, details.target, details.process.state);
+                }
                 self.show_message(PAST.into(), false, now);
-            }
-            (Dialog::Details { .. }, Action::ChooseSignal) => {
-                let target = self.details.take()?.target;
-                dialog = Dialog::Signals {
-                    target,
-                    selected: 0,
-                };
             }
             (Dialog::Details { .. }, Action::Follow) => {
                 let target = self.details.take()?.target;
@@ -657,7 +675,37 @@ impl App {
             (Dialog::Signals { target, selected }, Action::Accept) => {
                 dialog = Dialog::Confirm {
                     target: target.clone(),
-                    signal: SIGNALS[*selected],
+                    change: Change::Signal(SIGNALS[*selected]),
+                    yes: false,
+                };
+            }
+            (Dialog::Priority { io_selected, .. }, Action::Move(by)) => *io_selected = by > 0,
+            (
+                Dialog::Priority {
+                    new, io_selected, ..
+                },
+                Action::Change(by),
+            ) => match &mut new.io {
+                Some(io) if *io_selected => *io = step(&IoPriority::CHOICES, io, by),
+                None if *io_selected => {}
+                _ => new.nice = new.nice.saturating_add(by.signum() as i32).clamp(-20, 19),
+            },
+            (
+                Dialog::Priority {
+                    target, old, new, ..
+                },
+                Action::Accept,
+            ) => {
+                if old == new {
+                    self.show_message("Nothing has changed".into(), false, now);
+                    return None;
+                }
+                dialog = Dialog::Confirm {
+                    target: target.clone(),
+                    change: Change::Priority {
+                        old: *old,
+                        new: *new,
+                    },
                     yes: false,
                 };
             }
@@ -673,14 +721,44 @@ impl App {
         None
     }
 
-    /// Closes the question. Only a clear yes leads to a signal.
+    /// Opens the right dialog, or asks for the data that it needs.
+    fn control(&mut self, action: Action, target: Target, state: char) -> Option<Effect> {
+        self.dialog = Some(match action {
+            Action::Priority => return Some(Effect::ReadPriority(target)),
+            Action::Freeze => Dialog::Confirm {
+                target,
+                change: Change::Signal(if state == 'T' { CONTINUE } else { FREEZE }),
+                yes: false,
+            },
+            _ => Dialog::Signals {
+                target,
+                selected: 0,
+            },
+        });
+        None
+    }
+
+    /// The answer to `Effect::ReadPriority`.
+    pub fn show_priority(&mut self, target: Target, priority: Priority) {
+        self.dialog = Some(Dialog::Priority {
+            target,
+            old: priority,
+            new: priority,
+            io_selected: false,
+        });
+    }
+
+    /// Closes the question. Only a clear yes has an effect.
     fn answer(&mut self, dialog: Dialog) -> Option<Effect> {
         match dialog {
             Dialog::Confirm {
                 target,
-                signal,
+                change,
                 yes: true,
-            } if self.rewound_to().is_none() => Some(Effect::Signal(target, signal)),
+            } if self.rewound_to().is_none() => Some(match change {
+                Change::Signal(signal) => Effect::Signal(target, signal),
+                Change::Priority { old, new } => Effect::SetPriority(target, old, new),
+            }),
             _ => None,
         }
     }
@@ -748,6 +826,48 @@ mod tests {
             (target.id.pid, &*target.name, signal.name),
             (7, "web", "SIGTERM")
         );
+    }
+
+    #[test]
+    fn freeze_and_continue_ask_first() {
+        for (state, name) in [('S', "SIGSTOP"), ('T', "SIGCONT")] {
+            let mut app = app();
+            let mut web = process(7, 1, "web", 9.0);
+            web.state = state;
+            app.apply(list(vec![web]));
+            assert_eq!(run(&mut app, &[Action::Move(1), Action::Freeze]), None);
+            assert_eq!(app.mode(), Mode::Confirm);
+            let effect = run(&mut app, &[Action::Answer(true)]);
+            assert!(matches!(effect, Some(Effect::Signal(_, signal)) if signal.name == name));
+        }
+    }
+
+    #[test]
+    fn priority_is_read_changed_and_confirmed() {
+        let mut app = app();
+        let effect = run(&mut app, &[Action::Move(1), Action::Priority]);
+        let Some(Effect::ReadPriority(target)) = effect else {
+            panic!("nothing to read: {effect:?}");
+        };
+        let old = Priority {
+            nice: 0,
+            io: Some(IoPriority::Automatic),
+        };
+        app.show_priority(target.clone(), old);
+        run(&mut app, &[Action::Accept]);
+        assert_eq!(app.mode(), Mode::Normal, "nothing to confirm");
+
+        app.show_priority(target.clone(), old);
+        run(&mut app, &[Action::Change(1), Action::Change(1)]);
+        let accept = [Action::Move(1), Action::Change(-1), Action::Accept];
+        assert_eq!(run(&mut app, &accept), None);
+        assert_eq!(app.mode(), Mode::Confirm);
+        let new = Priority {
+            nice: 2,
+            io: Some(IoPriority::Idle),
+        };
+        let effect = run(&mut app, &[Action::Answer(true)]);
+        assert_eq!(effect, Some(Effect::SetPriority(target, old, new)));
     }
 
     #[test]
@@ -981,15 +1101,20 @@ mod tests {
     #[test]
     fn no_signals_in_the_past() {
         let (mut app, now) = recorded(20);
-        for action in [Action::Rewind(-60), Action::Move(1), Action::ChooseSignal] {
+        for action in [Action::Rewind(-60), Action::Move(1)] {
             app.update(action, now);
         }
-        assert_eq!(app.mode(), Mode::Normal);
+        for action in [Action::ChooseSignal, Action::Freeze, Action::Priority] {
+            assert_eq!(app.update(action, now), None);
+            assert_eq!(app.mode(), Mode::Normal);
+        }
         assert_eq!(app.message.as_ref().unwrap().text, PAST);
         app.update(Action::Details, now);
         assert_eq!((app.mode(), app.watched()), (Mode::Details, None));
-        app.update(Action::ChooseSignal, now);
-        assert_eq!(app.mode(), Mode::Details);
+        for action in [Action::ChooseSignal, Action::Freeze, Action::Priority] {
+            assert_eq!(app.update(action, now), None);
+            assert_eq!(app.mode(), Mode::Details);
+        }
     }
 
     #[test]

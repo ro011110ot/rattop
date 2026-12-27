@@ -52,6 +52,8 @@ fn key_action(key: KeyEvent, mode: Mode) -> Option<Action> {
             KeyCode::PageUp => Some(Action::Page(-1)),
             KeyCode::PageDown => Some(Action::Page(1)),
             KeyCode::Char('x') => Some(Action::ChooseSignal),
+            KeyCode::Char('z') => Some(Action::Freeze),
+            KeyCode::Char('n') => Some(Action::Priority),
             KeyCode::Char('F') => Some(Action::Follow),
             KeyCode::Char(' ') => Some(Action::Pause),
             KeyCode::Enter | KeyCode::Esc | KeyCode::Char('q') => Some(Action::Cancel),
@@ -64,6 +66,15 @@ fn key_action(key: KeyEvent, mode: Mode) -> Option<Action> {
             KeyCode::Right | KeyCode::Char('l' | ' ') | KeyCode::Enter => Some(Action::Change(1)),
             KeyCode::Char('s') => Some(Action::Save),
             KeyCode::Esc | KeyCode::Char('q' | 'o') => Some(Action::Cancel),
+            _ => None,
+        },
+        Mode::Priority => match key.code {
+            KeyCode::Up | KeyCode::Char('k') => Some(Action::Move(-1)),
+            KeyCode::Down | KeyCode::Char('j') => Some(Action::Move(1)),
+            KeyCode::Left | KeyCode::Char('h' | '-') => Some(Action::Change(-1)),
+            KeyCode::Right | KeyCode::Char('l' | '+') => Some(Action::Change(1)),
+            KeyCode::Enter => Some(Action::Accept),
+            KeyCode::Esc | KeyCode::Char('q') => Some(Action::Cancel),
             _ => None,
         },
         Mode::Confirm => match key.code {
@@ -100,6 +111,8 @@ fn normal(code: KeyCode) -> Option<Action> {
         KeyCode::Char('/' | 'f') => Action::EditFilter,
         KeyCode::Delete => Action::ClearFilter,
         KeyCode::Char('x') => Action::ChooseSignal,
+        KeyCode::Char('z') => Action::Freeze,
+        KeyCode::Char('n') => Action::Priority,
         KeyCode::Enter => Action::Details,
         KeyCode::Char('F') => Action::Follow,
         KeyCode::Char(' ') => Action::Pause,
@@ -176,6 +189,7 @@ mod tests {
             Mode::Details,
             Mode::Options,
             Mode::Signals,
+            Mode::Priority,
             Mode::Confirm,
         ] {
             assert_eq!(key_action(key, mode), Some(Action::Quit));

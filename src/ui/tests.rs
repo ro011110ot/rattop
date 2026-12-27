@@ -5,7 +5,7 @@ use ratatui::backend::TestBackend;
 use ratatui::style::Color;
 
 use super::*;
-use crate::app::{Action, SortKey};
+use crate::app::{Action, Effect, SortKey};
 use crate::collect::{Source, Update};
 use crate::config::Config;
 use crate::model::*;
@@ -677,4 +677,28 @@ fn alarms() {
         .find(|line| line.contains("-10 min"))
         .unwrap();
     assert_eq!(timeline.matches('!').count(), 1, "{timeline}");
+}
+
+#[test]
+fn priority_dialog_and_question() {
+    let now = Instant::now();
+    let mut app = app(now);
+    app.update(Action::Move(1), now);
+    let Some(Effect::ReadPriority(target)) = app.update(Action::Priority, now) else {
+        panic!("nothing to read");
+    };
+    let priority = Priority {
+        nice: 0,
+        io: Some(IoPriority::BestEffort(4)),
+    };
+    app.show_priority(target, priority);
+    app.update(Action::Change(1), now);
+    let screen = text(&mut app, 80, 24, now);
+    assert!(screen.contains("PRIORITY OF firefox (PID 4101)"));
+    assert!(screen.contains("< 1             >") && screen.contains("< best effort 4 >"));
+    app.update(Action::Accept, now);
+    let screen = text(&mut app, 80, 24, now);
+    assert!(screen.contains("PID 4101?") && screen.contains("nice 0 -> 1"));
+    assert!(!screen.contains("disk best"), "only what changes");
+    render(&mut app, 3, 3, Depth::None, now);
 }
