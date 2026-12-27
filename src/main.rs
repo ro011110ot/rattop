@@ -3,6 +3,7 @@ mod cli;
 mod collect;
 mod config;
 mod control;
+mod export;
 mod input;
 mod logging;
 mod model;
@@ -11,6 +12,7 @@ mod theme;
 mod tui;
 mod ui;
 
+use std::io::{ErrorKind, Write};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -86,6 +88,16 @@ fn run(args: &Args) -> Result<Option<i32>> {
             settings.preset,
             names.join(", ")
         );
+    }
+    if args.once {
+        let roots = Roots::default();
+        let snapshot = export::measure(&roots, settings.interval)?;
+        let text = export::json(&snapshot, &host_name(&roots.proc), settings.interval)?;
+        return match writeln!(std::io::stdout(), "{text}") {
+            // The reader, such as `head`, has seen enough.
+            Err(error) if error.kind() == ErrorKind::BrokenPipe => Ok(None),
+            result => Ok(result.map(|()| None)?),
+        };
     }
     let palette = theme::load(&settings.theme);
     let (palette, warning) = match palette {

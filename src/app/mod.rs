@@ -10,9 +10,9 @@ mod signals;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::collect::{Source, Update};
+use crate::collect::Update;
 use crate::config::{Config, Settings};
-use crate::model::{History, IoPriority, Panel, Priority, Process, ProcessId, Sample, Snapshot};
+use crate::model::{History, IoPriority, Panel, Priority, Process, ProcessId, Snapshot};
 use alarms::Alarms;
 use options::{step, step_interval};
 use recorder::Recorder;
@@ -20,7 +20,9 @@ use recorder::Recorder;
 pub use alarms::{Notice, Rule};
 pub use details::Details;
 pub use options::Setting;
-pub use processes::{GroupRow, ProcessView, Row, SortKey};
+#[cfg(test)]
+pub use processes::tests::process as test_process;
+pub use processes::{GroupRow, ProcessView, Row, SortKey, group_totals};
 use signals::{CONTINUE, FREEZE};
 pub use signals::{SIGNALS, Signal};
 
@@ -310,18 +312,8 @@ impl App {
             None => (&mut self.snapshot, &mut self.history),
         };
         match update {
-            Update::System {
-                cpu,
-                memory,
-                pressure,
-                disks,
-                network,
-            } => {
-                snapshot.cpu = cpu;
-                snapshot.memory = memory;
-                snapshot.pressure = pressure;
-                snapshot.disks = disks;
-                snapshot.network = network;
+            Update::System { .. } => {
+                update.store(snapshot);
                 let at = snapshot.cpu.at();
                 let notices = at.map(|at| self.alarms.update(snapshot, at));
                 snapshot.alarms = self.alarms.active();
@@ -335,20 +327,16 @@ impl App {
                     }
                 }
             }
-            Update::Processes(processes) => {
-                snapshot.set_processes(processes);
+            Update::Processes(_) | Update::Failed(_) => {
+                update.store(snapshot);
                 if !paused {
                     self.refresh_processes();
                     self.refresh_details();
                 }
             }
             Update::Details(data) => {
+                let is_live = !paused || self.rewound_to().is_none();
                 let details = self.details.as_mut();
-                let is_live = !paused
-                    || self
-                        .paused
-                        .as_ref()
-                        .is_some_and(|paused| paused.position.is_none());
                 if let Some(details) = details.filter(|open| open.target.id == data.id)
                     && is_live
                     && (!paused || details.data.is_none())
@@ -356,17 +344,8 @@ impl App {
                     details.data = Some(*data);
                 }
             }
-            Update::Sensors { sensors, battery } => {
-                snapshot.sensors = sensors;
-                snapshot.battery = battery;
-            }
-            Update::Gpus(gpus) => snapshot.gpus = gpus,
-            Update::Filesystems(filesystems) => snapshot.filesystems = filesystems,
-            Update::Failed(source) => {
-                fail(snapshot, source);
-                if !paused {
-                    self.refresh_processes();
-                }
+            Update::Sensors { .. } | Update::Gpus(_) | Update::Filesystems(_) => {
+                update.store(snapshot);
             }
         }
     }
@@ -764,33 +743,12 @@ impl App {
     }
 }
 
-/// A crashed collector must not leave old values behind.
-fn fail(snapshot: &mut Snapshot, source: Source) {
-    match source {
-        Source::System => {
-            snapshot.cpu = Sample::Unavailable;
-            snapshot.memory = Sample::Unavailable;
-            snapshot.pressure = Sample::Unavailable;
-            snapshot.disks = Sample::Unavailable;
-            snapshot.network = Sample::Unavailable;
-            // They are checked with every sample of this source.
-            snapshot.alarms = Vec::new();
-        }
-        Source::Processes => snapshot.processes = Sample::Unavailable,
-        Source::Sensors => {
-            snapshot.sensors = Sample::Unavailable;
-            snapshot.battery = Sample::Unavailable;
-        }
-        Source::Gpus => snapshot.gpus = Sample::Unavailable,
-        Source::Filesystems => snapshot.filesystems = Sample::Unavailable,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::processes::tests::process;
     use super::*;
-    use crate::model::AlarmMetric;
+    use crate::collect::Source;
+    use crate::model::{AlarmMetric, Sample};
 
     fn app() -> App {
         let mut app = test_app(Config::default());

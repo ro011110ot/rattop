@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 
 use crate::model::{
     Battery, Cpu, Disk, Filesystem, Gpu, Interface, Memory, Pressure, Process, ProcessDetails,
-    Sample, Sensors,
+    Sample, Sensors, Snapshot,
 };
 use rate::Now;
 
@@ -55,7 +55,7 @@ impl Default for Roots {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Source {
     System,
     Processes,
@@ -86,6 +86,70 @@ pub enum Update {
     Filesystems(Sample<Vec<Filesystem>>),
     /// The collector crashed and will send nothing more.
     Failed(Source),
+}
+
+impl Update {
+    /// Puts the values into a snapshot. Details do not belong there.
+    pub fn store(self, snapshot: &mut Snapshot) {
+        match self {
+            Self::System {
+                cpu,
+                memory,
+                pressure,
+                disks,
+                network,
+            } => {
+                snapshot.cpu = cpu;
+                snapshot.memory = memory;
+                snapshot.pressure = pressure;
+                snapshot.disks = disks;
+                snapshot.network = network;
+            }
+            Self::Processes(processes) => snapshot.set_processes(processes),
+            Self::Details(_) => {}
+            Self::Sensors { sensors, battery } => {
+                snapshot.sensors = sensors;
+                snapshot.battery = battery;
+            }
+            Self::Gpus(gpus) => snapshot.gpus = gpus,
+            Self::Filesystems(filesystems) => snapshot.filesystems = filesystems,
+            Self::Failed(source) => fail(snapshot, source),
+        }
+    }
+
+    pub fn source(&self) -> Option<Source> {
+        match self {
+            Self::System { .. } => Some(Source::System),
+            Self::Processes(_) => Some(Source::Processes),
+            Self::Details(_) => None,
+            Self::Sensors { .. } => Some(Source::Sensors),
+            Self::Gpus(_) => Some(Source::Gpus),
+            Self::Filesystems(_) => Some(Source::Filesystems),
+            Self::Failed(source) => Some(*source),
+        }
+    }
+}
+
+/// A crashed collector must not leave old values behind.
+fn fail(snapshot: &mut Snapshot, source: Source) {
+    match source {
+        Source::System => {
+            snapshot.cpu = Sample::Unavailable;
+            snapshot.memory = Sample::Unavailable;
+            snapshot.pressure = Sample::Unavailable;
+            snapshot.disks = Sample::Unavailable;
+            snapshot.network = Sample::Unavailable;
+            // They are checked with every sample of this source.
+            snapshot.alarms = Vec::new();
+        }
+        Source::Processes => snapshot.processes = Sample::Unavailable,
+        Source::Sensors => {
+            snapshot.sensors = Sample::Unavailable;
+            snapshot.battery = Sample::Unavailable;
+        }
+        Source::Gpus => snapshot.gpus = Sample::Unavailable,
+        Source::Filesystems => snapshot.filesystems = Sample::Unavailable,
+    }
 }
 
 trait Collector {

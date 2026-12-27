@@ -40,6 +40,14 @@ pub struct Args {
     #[arg(short, long, value_name = "NAME")]
     pub preset: Option<String>,
 
+    /// Measure for one interval, print the result and exit
+    #[arg(long, requires = "json")]
+    pub once: bool,
+
+    /// Format of --once. Missing values are null, command lines are left out
+    #[arg(long, requires = "once")]
+    pub json: bool,
+
     /// Print a commented config file with all defaults
     #[arg(long)]
     pub default_config: bool,
@@ -98,6 +106,7 @@ mod tests {
             ..Settings::default()
         };
         let settings = args.apply(file);
+        assert!(Args::try_parse_from(["rstop", "--once"]).is_err());
         assert_eq!(settings.interval, Duration::from_millis(500));
         assert_eq!(settings.color, ColorChoice::Ansi256);
         assert_eq!((&*settings.theme, settings.tree), ("nord", true));

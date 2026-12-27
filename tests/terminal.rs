@@ -182,3 +182,31 @@ fn wrong_arguments_leave_the_terminal_alone() {
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("/nonexistent.toml"));
 }
+
+#[test]
+fn once_prints_json() {
+    let output = Command::new(env!("CARGO_BIN_EXE_rstop"))
+        .args([
+            "--once",
+            "--json",
+            "--interval",
+            "0.2",
+            "--log-level",
+            "off",
+        ])
+        .env("XDG_CONFIG_HOME", "/nonexistent")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["schema_version"], 1);
+    assert!(value["cpu"]["usage_percent"].is_number(), "two samples");
+    let own = i64::from(std::process::id());
+    let processes = value["processes"].as_array().unwrap();
+    assert!(processes.iter().any(|process| process["pid"] == own));
+    assert!(
+        processes
+            .iter()
+            .all(|process| process.get("command").is_none())
+    );
+}

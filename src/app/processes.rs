@@ -153,6 +153,22 @@ impl Row {
     }
 }
 
+/// The sums of all groups, sorted by name.
+pub fn group_totals(processes: &[Process]) -> Vec<GroupRow> {
+    let view = ProcessView {
+        groups: true,
+        sort: SortKey::Name,
+        ..ProcessView::default()
+    };
+    let order: Vec<usize> = (0..processes.len()).collect();
+    let rows = view.group_rows(processes, &order).into_iter();
+    rows.filter_map(|row| match row {
+        Row::Group(row) => Some(row),
+        Row::Process { .. } => None,
+    })
+    .collect()
+}
+
 impl GroupRow {
     fn new(processes: &[Process], members: &[usize], open: bool) -> Option<Self> {
         let all = || members.iter().map(|&index| &processes[index]);
