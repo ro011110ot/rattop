@@ -94,6 +94,8 @@ pub struct Snapshot {
     pub battery: Sample<Battery>,
     pub gpus: Sample<Vec<Gpu>>,
     pub processes: Sample<Vec<Process>>,
+    /// The list of a recorded snapshot is shorter than that.
+    pub process_count: Option<usize>,
 }
 
 impl Snapshot {
@@ -112,6 +114,7 @@ impl Snapshot {
                 process.gpu = usage.get(&process.id).copied();
             }
         }
+        self.process_count = processes.get().map(Vec::len);
         self.processes = processes;
     }
 
@@ -135,6 +138,7 @@ impl Default for Snapshot {
             battery: Sample::Pending,
             gpus: Sample::Pending,
             processes: Sample::Pending,
+            process_count: None,
         }
     }
 }

@@ -81,7 +81,7 @@ fn past<'a>(
     interface: &'a Interface,
     rate: Rate,
 ) -> impl Iterator<Item = Option<f64>> + 'a {
-    view.app.history.newest().map(move |old| {
+    view.app.past().map(move |old| {
         let mut interfaces = old.network.get()?.iter();
         rate(interfaces.find(|old| old.name == interface.name)?)
     })

@@ -104,6 +104,13 @@ fn normal(code: KeyCode) -> Option<Action> {
         KeyCode::Char('F') => Action::Follow,
         KeyCode::Char(' ') => Action::Pause,
         KeyCode::Char('o') => Action::Options,
+        // These pairs are on two keys next to each other, on German keyboards too.
+        KeyCode::Char(',') => Action::Rewind(-1),
+        KeyCode::Char('.') => Action::Rewind(1),
+        KeyCode::Char(';') => Action::Rewind(-10),
+        KeyCode::Char(':') => Action::Rewind(10),
+        KeyCode::Char('<') => Action::Rewind(-60),
+        KeyCode::Char('>') => Action::Rewind(60),
         KeyCode::Char('p') => Action::Preset(1),
         KeyCode::Char('P') => Action::Preset(-1),
         KeyCode::Char('+') => Action::Interval(1),

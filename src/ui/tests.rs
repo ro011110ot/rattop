@@ -294,7 +294,8 @@ fn render(
                 app,
                 theme: &theme,
                 symbols: Symbols::Braille,
-                now,
+                now: app.stopped_at().unwrap_or(now),
+                real_now: now,
             };
             draw(frame, &areas, &view);
         })
@@ -457,9 +458,37 @@ fn pause_is_visible_and_nothing_gets_old() {
     let now = Instant::now();
     let mut app = app(now);
     app.update(Action::Pause, now);
-    let later = app.paused_since().unwrap();
+    let later = app.stopped_at().unwrap();
     let screen = text(&mut app, 80, 24, later);
     assert!(screen.contains("PAUSED") && !screen.contains("s old"));
+}
+
+/// 60 seconds, one sample each, seen 12 seconds before the end.
+fn rewound(now: Instant) -> App {
+    let mut app = app(now);
+    for step in 0..60 {
+        let now = now + Duration::from_secs(1) * step as u32;
+        app.apply(Update::Gpus(Sample::new(now, Some(vec![gpu()]))));
+        app.apply(Update::Processes(Sample::new(now, Some(processes()))));
+        app.apply(system(step, now));
+    }
+    for seconds in [-10, -1, -1] {
+        app.update(Action::Rewind(seconds), now + Duration::from_secs(59));
+    }
+    app
+}
+
+#[test]
+fn rewind() {
+    let start = Instant::now();
+    let mut app = rewound(start);
+    let now = start + Duration::from_secs(60);
+    let screen = text(&mut app, 120, 40, now);
+    assert!(screen.contains("NOT LIVE, 0:13 ago") && screen.contains("only top 6 of 6"));
+    insta::assert_snapshot!(screen);
+    for (width, height) in [(1, 1), (5, 3), (12, 4), (40, 10), (80, 24), (400, 60)] {
+        render(&mut app, width, height, Depth::None, now);
+    }
 }
 
 /// Every combination of panels in every layout.

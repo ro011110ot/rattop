@@ -29,7 +29,7 @@ pub fn draw(view: &View, area: Rect, buf: &mut Buffer) {
     };
     let text = text(view, memory, usize::from(inner.width));
     let rest = lines(text, inner, buf);
-    let points = view.app.history.newest().map(|old| {
+    let points = view.app.past().map(|old| {
         let used = old.memory.get()?.used_percent()?;
         Some(Point::percent(view.theme, Metric::Memory, used))
     });

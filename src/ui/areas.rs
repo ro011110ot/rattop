@@ -11,6 +11,8 @@ use crate::model::{Panel, Sample};
 pub struct Areas {
     pub header: Rect,
     pub footer: Rect,
+    /// Only while rewinding.
+    pub timeline: Option<Rect>,
     pub cpu: Option<Rect>,
     pub memory: Option<Rect>,
     pub disks: Option<Rect>,
@@ -55,15 +57,21 @@ fn is_shown<T>(sample: &Sample<T>) -> bool {
 impl Areas {
     pub fn new(area: Rect, app: &App) -> Self {
         let line = |y: u16| Rect::new(area.x, y, area.width, 1).intersection(area);
-        let body = Rect {
+        let mut body = Rect {
             y: area.y + 1,
             height: area.height.saturating_sub(2),
             ..area
         }
         .intersection(area);
+        let mut timeline = None;
+        if app.rewound_to().is_some() && body.height > 1 {
+            body.height -= 1;
+            timeline = Some(line(body.bottom()));
+        }
         let mut areas = Self {
             header: line(area.y),
             footer: line(area.bottom().saturating_sub(1).max(area.y + 1)),
+            timeline,
             sort: app.processes.sort,
             has_gpu_processes: app.snapshot.has_gpu_processes(),
             ..Self::default()

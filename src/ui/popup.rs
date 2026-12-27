@@ -13,7 +13,7 @@ use crate::theme::Metric;
 const DETAILS_WIDTH: u16 = 100;
 const DETAILS_GRAPH: u16 = 4;
 
-const HELP: [(&str, &str); 42] = [
+const HELP: [(&str, &str); 45] = [
     ("Up Down  j k", "select a process"),
     ("PgUp PgDn  Ctrl-U Ctrl-D", "one page"),
     ("Home End  g G", "first, last"),
@@ -32,7 +32,10 @@ const HELP: [(&str, &str); 42] = [
     ("", "  !text is a regular expression"),
     ("Delete", "clear the filter"),
     ("", ""),
-    ("Space", "pause and continue the display"),
+    ("Space", "pause, or back to live"),
+    (",  .", "rewind: 1 s back, forward"),
+    (";  :", "  10 s"),
+    ("<  >", "  1 min"),
     ("+  -", "longer, shorter interval"),
     ("1 2 3", "show or hide CPU, memory, disks"),
     ("4 5 6", "  network, GPU, processes"),

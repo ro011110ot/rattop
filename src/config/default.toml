@@ -31,6 +31,9 @@ groups = false
 # cpu, memory, time, pid, name, user, nice, io (disk), gpu or command.
 sort = "cpu"
 
+# Minutes that can be rewound, 1 to 120. They are only kept in memory.
+history_minutes = 10
+
 # Temperature in °C that counts as 100 %. Without it, the limit of the sensor is used.
 # critical_temperature = 95
 

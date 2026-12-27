@@ -6,6 +6,7 @@ mod panels;
 mod popup;
 #[cfg(test)]
 mod tests;
+mod timeline;
 mod widgets;
 
 use std::time::Instant;
@@ -29,7 +30,9 @@ pub struct View<'a> {
     pub app: &'a App,
     pub theme: &'a Theme,
     pub symbols: Symbols,
+    /// The moment on the screen, which can be in the past.
     pub now: Instant,
+    pub real_now: Instant,
 }
 
 impl View<'_> {
@@ -74,6 +77,9 @@ pub fn draw(frame: &mut Frame, areas: &Areas, view: &View) {
     if !areas.processes.is_empty() {
         panels::processes::draw(view, areas, buf);
     }
+    if let Some(area) = areas.timeline {
+        timeline::draw(view, area, buf);
+    }
     footer(view, areas.footer, buf);
     if let Some(dialog) = &view.app.dialog {
         popup::draw(view, dialog, buf);
@@ -98,8 +104,13 @@ fn header(view: &View, area: Rect, buf: &mut Buffer) {
             line.extend(part);
         }
     };
-    if app.paused_since().is_some() {
-        add(vec![Span::styled("PAUSED", theme.warning)]);
+    if let Some(at) = app.stopped_at() {
+        let age = view.real_now.saturating_duration_since(at).as_secs_f64();
+        let text = match app.rewound_to() {
+            Some(_) => format!("NOT LIVE, {} ago", format::duration(age)),
+            None => format!("PAUSED {}", format::duration(age)),
+        };
+        add(vec![Span::styled(text, theme.warning)]);
     }
     let cpu = snapshot.cpu.get();
     if let Some([one, five, fifteen]) = cpu.and_then(|cpu| cpu.load) {
@@ -109,9 +120,11 @@ fn header(view: &View, area: Rect, buf: &mut Buffer) {
     if let Some(battery) = snapshot.battery.get() {
         add(self::battery(view, battery));
     }
-    if let Some(processes) = snapshot.processes.get() {
-        let count = processes.len().to_string();
-        add(vec![Span::styled("procs ", theme.dim), count.into()]);
+    if let Some(count) = snapshot.process_count {
+        add(vec![
+            Span::styled("procs ", theme.dim),
+            count.to_string().into(),
+        ]);
     }
     if let Some(uptime) = cpu.and_then(|cpu| cpu.uptime) {
         let text = format::span(uptime);
@@ -150,8 +163,8 @@ fn battery(view: &View, battery: &Battery) -> Vec<Span<'static>> {
 
 fn footer(view: &View, area: Rect, buf: &mut Buffer) {
     let (app, theme) = (view.app, view.theme);
-    let view = &app.processes;
     if app.mode() == Mode::Filter {
+        let view = &app.processes;
         let mut line = Line::from(vec![
             Span::styled("Filter: ", theme.key),
             view.filter_text().to_owned().into(),
@@ -180,6 +193,15 @@ fn footer(view: &View, area: Rect, buf: &mut Buffer) {
         let hints = "Up Down scroll  x signal  F follow  Space pause  Esc close";
         return Line::styled(hints, theme.dim).render(area, buf);
     }
+    if app.rewound_to().is_some() {
+        let hints = [
+            (", .", "1 s"),
+            ("; :", "10 s"),
+            ("< >", "1 min"),
+            ("Space", "live"),
+        ];
+        return self::hints(view, &hints, area, buf);
+    }
     let hints = [
         ("?", "help"),
         ("/", "filter"),
@@ -196,10 +218,15 @@ fn footer(view: &View, area: Rect, buf: &mut Buffer) {
         ("p", "preset"),
         ("F", "follow"),
     ];
+    self::hints(view, &hints, area, buf);
+}
+
+fn hints(view: &View, hints: &[(&str, &str)], area: Rect, buf: &mut Buffer) {
+    let theme = view.theme;
     let mut line = Line::default();
     for (key, text) in hints {
         let next = [
-            Span::styled(key, theme.key),
+            Span::styled(*key, theme.key),
             Span::styled(format!(" {text}  "), theme.dim),
         ];
         let width: usize = next.iter().map(Span::width).sum();

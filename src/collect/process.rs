@@ -119,13 +119,19 @@ impl ProcessCollector {
         let known = match old {
             // After exec() the process has a new name and a new command line.
             Some(old) if *old.name == *name && !refresh => Known { ticks, io, ..old },
-            _ => Known {
+            old => Known {
                 ticks,
                 io,
-                name: name.into(),
-                command: command_line(path).into(),
+                name: shared(old.as_ref().map(|old| &old.name), name),
+                command: shared(old.as_ref().map(|old| &old.command), command_line(path)),
                 user: self.users.name(fs::metadata(path).ok()?.uid()),
-                group: group(path, stat.pid, stat.ppid).into(),
+                group: {
+                    let new = group(path, stat.pid, stat.ppid);
+                    match old {
+                        Some(old) if *old.group == new => old.group,
+                        _ => new.into(),
+                    }
+                },
             },
         };
         let process = Process {
@@ -167,6 +173,14 @@ impl Collector for ProcessCollector {
     fn collect(&mut self, now: Now) -> Option<Update> {
         let processes = self.sample(now);
         Some(Update::Processes(Sample::new(Instant::now(), processes)))
+    }
+}
+
+/// Keeps the old copy if nothing has changed. The recorded snapshots share it.
+fn shared(old: Option<&Arc<str>>, new: String) -> Arc<str> {
+    match old {
+        Some(old) if **old == *new => Arc::clone(old),
+        _ => new.into(),
     }
 }
 
@@ -304,6 +318,20 @@ mod tests {
         let sample = collector.sample(at(3)).unwrap();
         let rate = |pid| sample.iter().find(|p| p.id.pid == pid).unwrap().io;
         assert_eq!((rate(10), rate(11)), (Some(2000.0), None));
+    }
+
+    #[test]
+    fn unchanged_text_is_stored_once() {
+        let tree = Tree::new();
+        process(&tree, 10, "a", 1, 5);
+        let mut collector = ProcessCollector::new(&tree.roots());
+        let first = collector.sample(at(1)).unwrap().remove(0);
+        for second in 2..2 + u64::from(REFRESH_ROUNDS) {
+            let next = collector.sample(at(second)).unwrap().remove(0);
+            assert!(Arc::ptr_eq(&first.command, &next.command));
+            assert!(Arc::ptr_eq(&first.name, &next.name));
+            assert!(Arc::ptr_eq(&first.group, &next.group));
+        }
     }
 
     #[test]

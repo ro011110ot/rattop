@@ -111,6 +111,11 @@ pub fn draw(view: &View, areas: &Areas, buf: &mut Buffer) {
         let direction = if list.is_descending() { "▼" } else { "▲" };
         let parts = vec![
             view.age(&app.snapshot.processes),
+            app.rewound_to().map(|_| {
+                let shown = app.snapshot.processes.get().map_or(0, Vec::len);
+                let all = app.snapshot.process_count.unwrap_or(shown);
+                Span::styled(format!("only top {shown} of {all}"), view.theme.warning)
+            }),
             list.followed().map(|followed| {
                 let text = match followed.ended {
                     true => format!("{} (PID {}) has ended", followed.name, followed.id.pid),

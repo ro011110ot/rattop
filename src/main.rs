@@ -252,6 +252,7 @@ impl Program {
         let theme = &self.theme;
         let term = std::env::var_os("TERM");
         let symbols = self.used.symbols.choose(term.as_deref());
+        let now = Instant::now();
         self.tui.draw(|frame| {
             *areas = Areas::new(frame.area(), app);
             areas.limit(app);
@@ -259,7 +260,8 @@ impl Program {
                 app,
                 theme,
                 symbols,
-                now: app.paused_since().unwrap_or_else(Instant::now),
+                now: app.stopped_at().unwrap_or(now),
+                real_now: now,
             };
             ui::draw(frame, areas, &view);
         })?;

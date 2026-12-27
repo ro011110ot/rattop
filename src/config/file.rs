@@ -29,6 +29,7 @@ struct File {
     groups: Option<bool>,
     sort: Option<SortKey>,
     critical_temperature: Option<Spanned<f64>>,
+    history_minutes: Option<Spanned<f64>>,
     colors: Stops,
     metric_colors: MetricColors,
     link_speed: BTreeMap<String, Spanned<f64>>,
@@ -114,6 +115,13 @@ pub fn parse(text: &str) -> Result<Config> {
         critical_temperature: match file.critical_temperature {
             Some(value) => Some(checker.range("critical_temperature", &value, 40.0, 150.0)?),
             None => None,
+        },
+        history: match file.history_minutes {
+            Some(value) => {
+                let minutes = checker.range("history_minutes", &value, 1.0, 120.0)?;
+                Duration::from_secs_f64(minutes * 60.0)
+            }
+            None => Config::default().history,
         },
         link_speed: checker.speeds(file.link_speed)?,
     })

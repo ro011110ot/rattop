@@ -456,7 +456,8 @@ impl ProcessView {
     }
 
     /// Calculates the rows again after new data or a changed setting.
-    pub fn rebuild(&mut self, processes: &[Process]) {
+    /// `complete` is false for a shortened list, in which a missing process may be alive.
+    pub fn rebuild(&mut self, processes: &[Process], complete: bool) {
         let mut order: Vec<usize> = (0..processes.len()).collect();
         let descending = self.is_descending();
         order.sort_by(|&a, &b| {
@@ -480,7 +481,7 @@ impl ProcessView {
             };
             matching.map(row).collect()
         };
-        if !processes.is_empty() {
+        if complete && !processes.is_empty() {
             let alive: HashSet<ProcessId> = processes.iter().map(|p| p.id).collect();
             self.collapsed.retain(|id| alive.contains(id));
             // A group without processes disappears, but can come back.
@@ -637,7 +638,7 @@ pub mod tests {
     fn view(height: usize) -> ProcessView {
         let mut view = ProcessView::default();
         view.set_height(height);
-        view.rebuild(&sample());
+        view.rebuild(&sample(), true);
         view
     }
 
@@ -672,7 +673,7 @@ pub mod tests {
             ..ProcessView::default()
         };
         view.set_height(10);
-        view.rebuild(&processes);
+        view.rebuild(&processes, true);
         let Row::Group(web) = &view.rows()[0] else {
             panic!("no group");
         };
@@ -680,12 +681,12 @@ pub mod tests {
         assert_eq!((web.cpu, web.io, web.gpu), (Some(9.0), Some(10.0), None));
         view.move_by(1);
         view.set_collapsed(false);
-        view.rebuild(&processes);
+        view.rebuild(&processes, true);
         let pids: Vec<_> = view.rows().iter().map(pid).collect();
         assert_eq!(pids, [0, 21, 20, 0]);
         // The selection stays with the group, wherever it moves.
         processes[0].cpu = Some(99.0);
-        view.rebuild(&processes);
+        view.rebuild(&processes, true);
         assert!(view.group_is_selected() && view.is_selected(&view.rows()[1]));
     }
 
@@ -694,14 +695,14 @@ pub mod tests {
         let mut view = view(10);
         assert_eq!(pids(&view), [31, 30, 40, 20, 1]);
         view.sort_by(SortKey::Cpu);
-        view.rebuild(&sample());
+        view.rebuild(&sample(), true);
         assert_eq!(
             pids(&view),
             [1, 20, 40, 30, 31],
             "same column again reverses"
         );
         view.sort_by(SortKey::Name);
-        view.rebuild(&sample());
+        view.rebuild(&sample(), true);
         assert_eq!(
             pids(&view),
             [31, 1, 30, 20, 40],
@@ -719,7 +720,7 @@ pub mod tests {
         assert_eq!(view.selected(&sample()).unwrap().id.pid, 30);
         let mut processes = sample();
         processes[2].cpu = Some(0.0);
-        view.rebuild(&processes);
+        view.rebuild(&processes, true);
         assert_eq!(view.selected(&processes).unwrap().id.pid, 30);
         assert!(view.visible_rows().iter().any(|row| view.is_selected(row)));
     }
@@ -730,7 +731,7 @@ pub mod tests {
         view.move_by(1);
         let mut processes = sample();
         processes[3].id.start_time = 99;
-        view.rebuild(&processes);
+        view.rebuild(&processes, true);
         assert_eq!(view.selected(&processes), None);
     }
 
@@ -740,7 +741,7 @@ pub mod tests {
         let mut set = |text: &str| {
             view.clear_filter();
             text.chars().for_each(|c| view.type_filter(c));
-            view.rebuild(&sample());
+            view.rebuild(&sample(), true);
             (pids(&view), view.filter_is_invalid())
         };
         assert_eq!(set("SHELL"), (vec![20], false));
@@ -767,7 +768,7 @@ pub mod tests {
     fn tree_with_collapsed_branch() {
         let mut view = view(10);
         view.tree = true;
-        view.rebuild(&sample());
+        view.rebuild(&sample(), true);
         let lines = |view: &ProcessView| -> Vec<String> {
             let row = |row: &Row| format!("{}{}", prefix(row), pid(row));
             view.rows().iter().map(row).collect()
@@ -779,7 +780,7 @@ pub mod tests {
         view.move_by(isize::MIN);
         view.move_by(2);
         view.set_collapsed(true);
-        view.rebuild(&sample());
+        view.rebuild(&sample(), true);
         assert_eq!(lines(&view), ["1", "├─ 40", "└─ [+] 20"]);
     }
 
@@ -789,14 +790,14 @@ pub mod tests {
         view.tree = true;
         view.type_filter('c');
         view.type_filter('c');
-        view.rebuild(&sample());
+        view.rebuild(&sample(), true);
         assert_eq!(pids(&view), [1, 20, 31]);
     }
 
     #[test]
     fn empty_list() {
         let mut view = view(3);
-        view.rebuild(&[]);
+        view.rebuild(&[], true);
         view.move_by(1);
         view.scroll(5);
         view.select_row(0);

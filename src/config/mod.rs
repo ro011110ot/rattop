@@ -34,6 +34,8 @@ pub struct Config {
     colors: Colors,
     /// Temperature in °C that counts as 100 %, instead of the limit of the sensor.
     pub critical_temperature: Option<f64>,
+    /// How far the display can be rewound.
+    pub history: Duration,
     /// Mbit/s.
     link_speed: BTreeMap<String, f64>,
 }
@@ -95,6 +97,7 @@ impl Default for Config {
             presets: default_presets(),
             colors: Colors::default(),
             critical_temperature: None,
+            history: Duration::from_secs(600),
             link_speed: BTreeMap::new(),
         }
     }
@@ -315,6 +318,7 @@ mod tests {
             ("\n\ncolors = []", 3, "at least one"),
             ("[metric_colors]\ncpu = []", 2, "metric_colors.cpu"),
             ("[link_speed]\nwlan0 = 0", 2, "greater than 0"),
+            ("history_minutes = 0", 1, "1 to 120"),
             ("critical_temperature = 9", 1, "40 to 150"),
             ("\npreset = \"nope\"", 2, "there is no preset \"nope\""),
             (

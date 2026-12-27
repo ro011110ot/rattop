@@ -3,6 +3,7 @@
 mod details;
 mod options;
 mod processes;
+mod recorder;
 mod signals;
 
 use std::sync::Arc;
@@ -12,6 +13,7 @@ use crate::collect::{Source, Update};
 use crate::config::{Config, Settings};
 use crate::model::{History, Panel, Process, ProcessId, Sample, Snapshot};
 use options::{step, step_interval};
+use recorder::Recorder;
 
 pub use details::Details;
 pub use options::Setting;
@@ -21,6 +23,7 @@ pub use signals::{SIGNALS, Signal};
 /// Enough for a graph of 400 columns with two samples each.
 const HISTORY: usize = 1000;
 const MESSAGE_TIME: Duration = Duration::from_secs(6);
+const PAST: &str = "Not possible in the past, Space returns to live";
 const HIDDEN: &str = "The process list is hidden, 6 shows it";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,6 +55,8 @@ pub enum Action {
     Details,
     Follow,
     Pause,
+    /// Seconds back (negative) or forward in the recorded time.
+    Rewind(i64),
     TogglePanel(Panel),
     Preset(isize),
     /// Longer or shorter.
@@ -129,6 +134,8 @@ struct Paused {
     since: Instant,
     snapshot: Snapshot,
     history: History,
+    /// The recorded moment on the screen, if it was rewound.
+    position: Option<Instant>,
 }
 
 #[derive(Debug)]
@@ -142,10 +149,11 @@ pub struct App {
     /// The visible panels.
     panels: Vec<Panel>,
     paused: Option<Paused>,
+    pub recorder: Recorder,
     pub details: Option<Details>,
     /// What the panels show. Stands still while the display is paused.
     pub snapshot: Snapshot,
-    pub history: History,
+    history: History,
     pub processes: ProcessView,
     pub focus: Panel,
     pub disk_offset: usize,
@@ -157,6 +165,7 @@ pub struct App {
 impl App {
     /// `settings` are those of the config with the changes from the command line.
     pub fn new(host: String, config: Config, settings: Settings, themes: Vec<String>) -> Self {
+        let recorder = Recorder::new(config.history);
         let mut app = Self {
             host,
             config,
@@ -164,6 +173,7 @@ impl App {
             themes,
             panels: Vec::new(),
             paused: None,
+            recorder,
             details: None,
             snapshot: Snapshot::default(),
             history: History::new(HISTORY),
@@ -216,13 +226,29 @@ impl App {
         self.panels.contains(&panel)
     }
 
-    pub fn paused_since(&self) -> Option<Instant> {
-        self.paused.as_ref().map(|paused| paused.since)
+    /// The moment on the screen, if it is not live.
+    pub fn stopped_at(&self) -> Option<Instant> {
+        let paused = self.paused.as_ref()?;
+        Some(paused.position.unwrap_or(paused.since))
+    }
+
+    /// The recorded moment on the screen, if it was rewound.
+    pub fn rewound_to(&self) -> Option<Instant> {
+        self.paused.as_ref()?.position
+    }
+
+    /// Snapshots up to the moment on the screen, newest first. The source of all graphs.
+    pub fn past(&self) -> Box<dyn Iterator<Item = &Snapshot> + '_> {
+        match self.rewound_to() {
+            Some(at) => Box::new(self.recorder.until(at)),
+            None => Box::new(self.history.newest()),
+        }
     }
 
     /// The process whose details have to be collected.
     pub fn watched(&self) -> Option<ProcessId> {
         let open = matches!(self.dialog, Some(Dialog::Details { .. }));
+        let open = open && self.rewound_to().is_none();
         let details = self
             .details
             .as_ref()
@@ -264,6 +290,8 @@ impl App {
                 snapshot.disks = disks;
                 snapshot.network = network;
                 history.push(snapshot);
+                self.recorder.record(snapshot);
+                self.follow_recorder();
             }
             Update::Processes(processes) => {
                 snapshot.set_processes(processes);
@@ -274,7 +302,13 @@ impl App {
             }
             Update::Details(data) => {
                 let details = self.details.as_mut();
+                let is_live = !paused
+                    || self
+                        .paused
+                        .as_ref()
+                        .is_some_and(|paused| paused.position.is_none());
                 if let Some(details) = details.filter(|open| open.target.id == data.id)
+                    && is_live
                     && (!paused || details.data.is_none())
                 {
                     details.data = Some(*data);
@@ -309,7 +343,44 @@ impl App {
 
     fn refresh_processes(&mut self) {
         let processes = self.snapshot.processes.get();
-        self.processes.rebuild(processes.map_or(&[], Vec::as_slice));
+        let complete = self.rewound_to().is_none();
+        self.processes
+            .rebuild(processes.map_or(&[], Vec::as_slice), complete);
+    }
+
+    /// Shows a recorded moment. The collectors go on in the background.
+    fn rewind(&mut self, seconds: i64, now: Instant) {
+        let from = self.stopped_at().unwrap_or(now);
+        if self.recorder.newest().is_none() || (seconds > 0 && self.paused.is_none()) {
+            return;
+        }
+        match self.recorder.step(from, seconds) {
+            Some(at) => {
+                if self.paused.is_none() {
+                    self.toggle_pause(now);
+                }
+                self.show_recorded(at);
+            }
+            // Beyond the newest entry is the present.
+            None => self.toggle_pause(now),
+        }
+    }
+
+    fn show_recorded(&mut self, at: Instant) {
+        if let (Some(paused), Some(snapshot)) = (&mut self.paused, self.recorder.get(at)) {
+            paused.position = Some(at);
+            self.snapshot = snapshot.clone();
+        }
+    }
+
+    /// The oldest entries disappear, even while one of them is on the screen.
+    fn follow_recorder(&mut self) {
+        if let (Some(at), Some(oldest)) = (self.rewound_to(), self.recorder.oldest())
+            && at < oldest
+        {
+            self.show_recorded(oldest);
+            self.refresh_processes();
+        }
     }
 
     fn refresh_details(&mut self) {
@@ -331,6 +402,7 @@ impl App {
                     since: now,
                     snapshot: self.snapshot.clone(),
                     history: self.history.clone(),
+                    position: None,
                 });
             }
         }
@@ -430,7 +502,9 @@ impl App {
             Action::ClearFilter => self.processes.clear_filter(),
             Action::Help => self.dialog = Some(Dialog::Help { offset: 0 }),
             Action::ChooseSignal => {
-                if let Some((target, _)) = self.selected(now) {
+                if self.rewound_to().is_some() {
+                    self.show_message(PAST.into(), false, now);
+                } else if let Some((target, _)) = self.selected(now) {
                     self.dialog = Some(Dialog::Signals {
                         target,
                         selected: 0,
@@ -449,6 +523,7 @@ impl App {
                 }
             }
             Action::Pause => self.toggle_pause(now),
+            Action::Rewind(seconds) => self.rewind(seconds, now),
             Action::TogglePanel(panel) => self.toggle_panel(panel, now),
             Action::Preset(by) => {
                 self.change(Setting::Preset, by);
@@ -517,6 +592,9 @@ impl App {
             (Dialog::Details { offset }, Action::Page(pages)) => {
                 *offset = offset.saturating_add_signed(pages * 10);
             }
+            (Dialog::Details { .. }, Action::ChooseSignal) if self.rewound_to().is_some() => {
+                self.show_message(PAST.into(), false, now);
+            }
             (Dialog::Details { .. }, Action::ChooseSignal) => {
                 let target = self.details.take()?.target;
                 dialog = Dialog::Signals {
@@ -579,7 +657,7 @@ impl App {
                 target,
                 signal,
                 yes: true,
-            } => Some(Effect::Signal(target, signal)),
+            } if self.rewound_to().is_none() => Some(Effect::Signal(target, signal)),
             _ => None,
         }
     }
@@ -790,6 +868,102 @@ mod tests {
         assert_eq!((app.mode(), app.processes.rows().len()), (Mode::Normal, 3));
         run(&mut app, &[Action::Move(1), Action::Details]);
         assert_eq!(app.watched().unwrap().pid, 7);
+    }
+
+    /// One second per step, and a different process list each time.
+    fn recorded(seconds: u32) -> (App, Instant) {
+        let mut app = app();
+        let start = Instant::now();
+        for second in 0..seconds {
+            let at = start + Duration::from_secs(1) * second;
+            let mut processes = vec![process(1, 0, "init", 1.0)];
+            if second < 5 {
+                processes.push(process(7, 1, "web", 9.0));
+            }
+            app.apply(list(processes));
+            app.apply(system(at, f64::from(second)));
+        }
+        (app, start + Duration::from_secs(seconds.into()))
+    }
+
+    fn system(at: Instant, usage: f64) -> Update {
+        let cpu = crate::model::Cpu {
+            usage: Some(usage),
+            ..Default::default()
+        };
+        Update::System {
+            cpu: Sample::new(at, Some(cpu)),
+            memory: Sample::Unavailable,
+            pressure: Sample::Unavailable,
+            disks: Sample::Unavailable,
+            network: Sample::Unavailable,
+        }
+    }
+
+    fn usage(app: &App) -> f64 {
+        app.snapshot.cpu.get().unwrap().usage.unwrap()
+    }
+
+    #[test]
+    fn rewind_shows_the_past_and_returns() {
+        let (mut app, now) = recorded(20);
+        assert_eq!((usage(&app), app.processes.rows().len()), (19.0, 1));
+        app.update(Action::Rewind(1), now);
+        assert!(app.stopped_at().is_none(), "nothing after the present");
+        app.update(Action::Rewind(-10), now);
+        app.update(Action::Rewind(-1), now);
+        assert_eq!(usage(&app), 8.0);
+        assert_eq!(app.past().count(), 9);
+        app.update(Action::Rewind(-10), now);
+        assert_eq!((usage(&app), app.processes.rows().len()), (0.0, 2));
+
+        // Collecting goes on without changing the picture.
+        app.apply(system(now, 77.0));
+        assert_eq!(usage(&app), 0.0);
+        app.update(Action::Rewind(10), now);
+        assert_eq!(usage(&app), 10.0);
+        app.update(Action::Rewind(60), now);
+        assert_eq!((usage(&app), app.stopped_at()), (77.0, None));
+    }
+
+    #[test]
+    fn no_signals_in_the_past() {
+        let (mut app, now) = recorded(20);
+        for action in [Action::Rewind(-60), Action::Move(1), Action::ChooseSignal] {
+            app.update(action, now);
+        }
+        assert_eq!(app.mode(), Mode::Normal);
+        assert_eq!(app.message.as_ref().unwrap().text, PAST);
+        app.update(Action::Details, now);
+        assert_eq!((app.mode(), app.watched()), (Mode::Details, None));
+        app.update(Action::ChooseSignal, now);
+        assert_eq!(app.mode(), Mode::Details);
+    }
+
+    #[test]
+    fn selection_survives_a_shortened_list() {
+        let (mut app, now) = recorded(20);
+        app.update(Action::Rewind(-60), now);
+        app.update(Action::Move(1), now);
+        app.update(Action::Follow, now);
+        app.update(Action::Rewind(10), now);
+        let followed = app.processes.followed().unwrap();
+        assert_eq!((followed.id.pid, followed.ended), (7, false));
+        app.update(Action::Rewind(-10), now);
+        assert!(app.processes.is_selected(&app.processes.rows()[0]));
+        app.update(Action::Pause, now);
+        assert!(app.processes.followed().unwrap().ended);
+    }
+
+    #[test]
+    fn oldest_moment_moves_on() {
+        let (mut app, now) = recorded(600);
+        app.update(Action::Rewind(-3600), now);
+        assert_eq!(usage(&app), 0.0);
+        for second in 0..10 {
+            app.apply(system(now + Duration::from_secs(second), 50.0));
+        }
+        assert_eq!(usage(&app), 9.0);
     }
 
     #[test]

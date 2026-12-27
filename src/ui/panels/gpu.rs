@@ -58,7 +58,7 @@ pub fn draw(view: &View, area: Rect, buf: &mut Buffer) {
     } else {
         below
     };
-    let points = view.app.history.newest().map(|old| {
+    let points = view.app.past().map(|old| {
         let usage = old.gpus.get()?.first()?.usage?;
         Some(Point::percent(view.theme, Metric::Gpu, usage))
     });

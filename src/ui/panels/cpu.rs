@@ -48,7 +48,7 @@ pub fn draw(view: &View, area: Rect, buf: &mut Buffer) {
     let grid = Grid::new(cpu.cores.len(), inner);
     let details_width = grid.width().min(inner.width);
     let left = inner.width.saturating_sub(details_width + 1);
-    let points = view.app.history.newest().map(|old: &Snapshot| {
+    let points = view.app.past().map(|old: &Snapshot| {
         let usage = old.cpu.get()?.usage?;
         Some(Point::percent(view.theme, Metric::Cpu, usage))
     });
@@ -184,7 +184,7 @@ fn cores(view: &View, cpu: &Cpu, grid: &Grid, area: Rect, buf: &mut Buffer) {
                 height: place.height - 1,
                 ..place
             };
-            let points = view.app.history.newest().map(|old| {
+            let points = view.app.past().map(|old| {
                 let old = old.cpu.get()?.cores.iter().find(|old| old.id == core.id)?;
                 Some(Point::percent(view.theme, Metric::Cpu, old.usage?))
             });
