@@ -18,7 +18,9 @@ Crate and binary: `rstop`. The older `../rstop` is a read-only reference; never 
 - Chat in German. Code, comments, README, program output, skill files, `docs/` and
   commit messages in English.
 - Small, focused commits (Conventional Commits). Never push.
-- Commits are signed with a Nitrokey. If signing fails, say so; never bypass it.
+- Claude commits locally without a signature (`git commit --no-gpg-sign`), because the
+  Nitrokey PIN prompt clashes with the Claude Code terminal. Leave the Git config alone.
+  This replaces the signing rule in `docs/spec.md` (decided 2026-12-27).
 - Never run `sudo`, `setcap` or package installs; give the user the command.
 - Never guess APIs. If the skill does not cover it, read the source of the version used.
 
