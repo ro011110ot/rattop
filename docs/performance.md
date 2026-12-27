@@ -46,5 +46,12 @@ Memory over a real run of more than ten minutes at 200x50 and a 1 s interval:
 
 The goals are 30 MB without and 50 MB with the full history.
 
+## After phase 5b
+
+2026-12-28, 200x50, about 400 processes, without `cap_perfmon`, single runs: 1.6 % of one
+core over 20 s with 7.6 MiB RSS. `--serve` without a terminal and without requests needed
+1.2 % over 15 s with 5.9 MiB. The memory with a full history was not measured again; a
+snapshot has only grown by the list of alarms, the governor and two counters.
+
 Ideas for phase 6: keep `stat` files open between rounds, and search for GPU clients less
 often.

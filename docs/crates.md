@@ -31,8 +31,8 @@ Optional or later:
 | `clap_complete`, `clap_mangen` | 4.6.12, 0.3.4 | 6 | Completions, man page |
 | `insta`, `criterion` | 1.49.0, 0.8.2 | from 3 | Development only |
 
-The desktop notification crate is decided in phase 5b (`notify-rust` 4.19.1 or calling
-`notify-send`).
+Desktop notifications call `notify-send` (decided in phase 5b). `notify-rust` 4.19.1 would
+bring a D-Bus client with an async runtime.
 
 ## `procfs` or `sysinfo`
 

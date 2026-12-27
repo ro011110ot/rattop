@@ -5,11 +5,14 @@
 ```text
 src/
 ├── main.rs          # wiring, main loop, everything with side effects
-├── cli.rs  tui.rs  logging.rs  control.rs   # control.rs sends signals
+├── cli.rs  tui.rs  logging.rs  control.rs   # control.rs: signals, priorities
+├── notify.rs        # desktop notifications
+├── export/          # --once --json, metrics for Prometheus
 ├── app/
 │   ├── mod.rs       # App state, Action, Effect, dialogs, pause, visible panels
 │   ├── processes.rs # sort, filter, tree, selection and following by ProcessId
 │   ├── recorder.rs  # the last minutes for rewinding
+│   ├── alarms.rs    # rules, hysteresis
 │   ├── details.rs   # the process in the details window
 │   └── options.rs   # settings of the options menu
 ├── collect/
@@ -18,7 +21,7 @@ src/
 │   ├── rate.rs      # the only place that turns counters into rates
 │   ├── perf.rs      # performance events, for i915 and RAPL
 │   ├── cpu.rs  memory.rs  disk.rs  mounts.rs  network.rs  process.rs  details.rs
-│   ├── power.rs  sensors.rs  battery.rs  pressure.rs
+│   ├── power.rs  sensors.rs  battery.rs  pressure.rs  throttle.rs
 │   ├── cgroup.rs    # path -> service, app, container, VM
 │   └── gpu/         # GpuBackend trait; intel.rs, amd.rs, nvidia.rs (feature),
 │                    # clients.rs (usage per process through fdinfo)
@@ -45,6 +48,8 @@ save the config) instead of doing I/O. `main` hands effects to a small executor.
 | Sensors | hwmon, battery; can be slow on some hardware | set interval, at least 1 s |
 | GPU | Active backend, `fdinfo` of all readable processes | set interval |
 | Details | One process in the details window; its memory map can block | set interval |
+| Notify | Runs `notify-send`, one at a time | on demand |
+| Prometheus | Answers one request at a time, at most 2 s each; only if enabled | blocks |
 | Mounts | One short thread per mount for `statvfs`, at most one call in flight | 5 s |
 
 - All threads send to one bounded channel (64 messages). Collectors use `try_send` and
@@ -162,7 +167,36 @@ snapshot and history. Continuing swaps them, so the graphs have no gap.
    cannot be hit.
 
 `setpriority` and `ioprio_set` have no `pidfd` variant. A very small gap between check and
-call remains there.
+call remains there. Both work per thread in Linux, so all threads with the priority of the
+main thread are changed. Those that differ were set by the program itself and stay.
+
+rsTOP refuses to freeze itself, because nobody could restore the terminal.
+
+## Alarms
+
+- `Alarms::update` runs with every system sample and is a pure function of the snapshot and
+  its time. Alarms that are on are part of the snapshot, so rewinding shows the right ones.
+- An alarm needs the limit to be reached without a break for the whole time. It ends when
+  the value has been beyond `clear` for 5 s, or is gone for as long.
+- Every file system and every graphics card has its own state.
+- On the timeline, `!` marks the beginning. An alarm that is on all the time would hide the
+  CPU peaks otherwise.
+- `notify-send` instead of `notify-rust`: that crate brings a D-Bus client with an async
+  runtime, for one short message.
+
+## Export
+
+- The JSON types are separate from the model. `schema_version` grows when a field
+  disappears or changes its meaning, not for new fields.
+- `--once` waits until every source has answered, for at most the interval and 3 s.
+- Metrics are made from the newest snapshot when somebody asks, so they cost nothing else.
+  They stay live while the display is paused or rewound.
+- Metrics per group instead of per process: every PID would be a new time series.
+- A tiny HTTP server of our own: `GET` only, no keep-alive, 8 KiB per request. On a loopback
+  address it refuses foreign host names, so that a website cannot read it through the
+  browser of the user (DNS rebinding).
+- Missing values are `null` in JSON and left out for Prometheus. Command lines are in
+  neither, and tests check that.
 
 ## Memory for 10 minutes of rewind
 
