@@ -648,3 +648,33 @@ fn clicks_find_rows_and_columns() {
     assert_eq!(areas.hit(x, y), Some(Hit::Panel(Panel::Disks)));
     assert_eq!(areas.hit(500, 500), None);
 }
+
+#[test]
+fn alarms() {
+    let start = Instant::now();
+    let mut app = app(start);
+    for step in 0..30 {
+        let at = start + Duration::from_secs(1) * step as u32;
+        app.apply(system(step, at));
+    }
+    let now = start + Duration::from_secs(29);
+    let screen = text(&mut app, 120, 40, now);
+    let header = screen.lines().next().unwrap();
+    assert!(header.contains("ALARM disk /data 96%"), "{header}");
+    assert!(screen.contains("Alarm: disk /data 96% (>= 95% for 10 s)"));
+    assert!(
+        screen
+            .lines()
+            .any(|line| line.contains("DISK") && line.contains("ALARM"))
+    );
+    assert!(text(&mut app, 40, 10, now).contains("ALARMS: 1"));
+
+    // On the timeline, the mark is at the beginning.
+    app.update(Action::Rewind(-1), now);
+    let screen = text(&mut app, 120, 40, now);
+    let timeline = screen
+        .lines()
+        .find(|line| line.contains("-10 min"))
+        .unwrap();
+    assert_eq!(timeline.matches('!').count(), 1, "{timeline}");
+}

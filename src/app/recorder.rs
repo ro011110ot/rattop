@@ -5,7 +5,7 @@ use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::model::{Process, Sample, Snapshot};
+use crate::model::{Alarm, Process, Sample, Snapshot};
 
 const STEP: Duration = Duration::from_secs(1);
 /// Samples arrive a little early or late.
@@ -143,6 +143,23 @@ impl Recorder {
             }
         }
         peaks
+    }
+
+    /// In which of `count` equal parts of the span an alarm began.
+    pub fn alarm_starts(&self, count: usize) -> Vec<bool> {
+        let mut starts = vec![false; count];
+        let mut before: &[Alarm] = &[];
+        for entry in &self.entries {
+            let alarms = &entry.snapshot.alarms;
+            let is_new = |alarm: &Alarm| !before.iter().any(|old| old.is_same(alarm));
+            if alarms.iter().any(is_new)
+                && let Some(index) = self.part(entry.at, count)
+            {
+                starts[index] = true;
+            }
+            before = alarms;
+        }
+        starts
     }
 
     /// In which of `count` equal parts of the span a moment lies.

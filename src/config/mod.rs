@@ -14,7 +14,7 @@ use anyhow::{Context, Result};
 use clap::ValueEnum;
 use serde::Deserialize;
 
-use crate::app::SortKey;
+use crate::app::{Rule, SortKey};
 use crate::model::Panel;
 use crate::theme::{Depth, Gradient, Gradients};
 use crate::ui::Symbols;
@@ -36,6 +36,8 @@ pub struct Config {
     pub critical_temperature: Option<f64>,
     /// How far the display can be rewound.
     pub history: Duration,
+    /// Empty if there should be none.
+    pub alarms: Vec<Rule>,
     /// Mbit/s.
     link_speed: BTreeMap<String, f64>,
 }
@@ -52,6 +54,8 @@ pub struct Settings {
     pub tree: bool,
     pub groups: bool,
     pub sort: SortKey,
+    /// Show alarms on the desktop too.
+    pub notifications: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -86,6 +90,7 @@ impl Default for Settings {
             tree: false,
             groups: false,
             sort: SortKey::Cpu,
+            notifications: false,
         }
     }
 }
@@ -98,6 +103,7 @@ impl Default for Config {
             colors: Colors::default(),
             critical_temperature: None,
             history: Duration::from_secs(600),
+            alarms: Rule::defaults(),
             link_speed: BTreeMap::new(),
         }
     }
@@ -257,6 +263,7 @@ mod tests {
     use ratatui::style::Color;
 
     use super::*;
+    use crate::model::AlarmMetric;
 
     #[test]
     fn template_contains_the_defaults() {
@@ -277,6 +284,7 @@ mod tests {
         });
         let config = Config::parse(&lines.collect::<Vec<_>>().join("\n")).unwrap();
         assert_eq!(config.presets, default_presets());
+        assert_eq!(config.alarms, Rule::defaults());
         assert_eq!(config.critical_temperature, Some(95.0));
         assert!(config.colors.all == Some(Gradient::default()));
         assert!(config.colors.temperature.is_some());
@@ -301,6 +309,17 @@ mod tests {
     }
 
     #[test]
+    fn alarms() {
+        assert_eq!(Config::parse("alarms = []").unwrap().alarms, []);
+        let text = "[[alarms]]\nmetric = \"temperature\"\nlimit = 80\nclear = 60\nseconds = 3";
+        let rule = Rule {
+            clear: 60.0,
+            ..Rule::new(AlarmMetric::Temperature, 80.0, 3)
+        };
+        assert_eq!(Config::parse(text).unwrap().alarms, [rule]);
+    }
+
+    #[test]
     fn errors_name_line_and_problem() {
         let cases = [
             ("\nintervall = 1\n", 2, "intervall"),
@@ -319,6 +338,18 @@ mod tests {
             ("[metric_colors]\ncpu = []", 2, "metric_colors.cpu"),
             ("[link_speed]\nwlan0 = 0", 2, "greater than 0"),
             ("history_minutes = 0", 1, "1 to 120"),
+            ("[[alarms]]\nmetric = \"cpu\"\nlimit = 101", 3, "1 to 100"),
+            (
+                "[[alarms]]\nmetric = \"cpu\"\nlimit = 90\nclear = 95",
+                4,
+                "clear must be below",
+            ),
+            (
+                "[[alarms]]\nmetric = \"battery\"\nlimit = 10\nclear = 5",
+                4,
+                "clear must be above",
+            ),
+            ("[[alarms]]\nmetric = \"rain\"\nlimit = 1", 2, "rain"),
             ("critical_temperature = 9", 1, "40 to 150"),
             ("\npreset = \"nope\"", 2, "there is no preset \"nope\""),
             (

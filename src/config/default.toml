@@ -31,6 +31,9 @@ groups = false
 # cpu, memory, time, pid, name, user, nice, io (disk), gpu or command.
 sort = "cpu"
 
+# Show the start and the end of alarms on the desktop too. Needs notify-send.
+notifications = false
+
 # Minutes that can be rewound, 1 to 120. They are only kept in memory.
 history_minutes = 10
 
@@ -53,6 +56,39 @@ history_minutes = 10
 # Speed in Mbit/s for interfaces that do not report one, such as Wi-Fi.
 # [link_speed]
 # wlan0 = 400
+
+# Alarms. Your own list replaces this one. An empty list above the first section turns them
+# off. An alarm begins when the value has reached the limit for that many seconds
+# (default 10). It ends when the value has been beyond "clear" for 5 seconds; the default
+# is 5 below the limit, for the battery 5 above.
+# Metrics: cpu, memory, swap, gpu, disk_space, pressure_cpu, pressure_memory, pressure_io
+# and battery in percent, temperature in °C. The battery counts only while discharging.
+# [[alarms]]
+# metric = "cpu"
+# limit = 95
+# clear = 90
+# seconds = 60
+#
+# [[alarms]]
+# metric = "memory"
+# limit = 95
+# seconds = 30
+#
+# [[alarms]]
+# metric = "temperature"
+# limit = 95
+#
+# [[alarms]]
+# metric = "disk_space"
+# limit = 95
+#
+# [[alarms]]
+# metric = "pressure_memory"
+# limit = 20
+#
+# [[alarms]]
+# metric = "battery"
+# limit = 10
 
 # Presets for the keys p and P. Your own list replaces this one.
 # Panels: cpu, memory, disks, network, gpu and processes.

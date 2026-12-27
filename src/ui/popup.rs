@@ -13,7 +13,7 @@ use crate::theme::Metric;
 const DETAILS_WIDTH: u16 = 100;
 const DETAILS_GRAPH: u16 = 4;
 
-const HELP: [(&str, &str); 45] = [
+const HELP: [(&str, &str); 47] = [
     ("Up Down  j k", "select a process"),
     ("PgUp PgDn  Ctrl-U Ctrl-D", "one page"),
     ("Home End  g G", "first, last"),
@@ -45,6 +45,8 @@ const HELP: [(&str, &str); 45] = [
     ("Ctrl-Z", "back to the shell, fg returns"),
     ("q  Ctrl-C", "quit"),
     ("", ""),
+    ("ALARM", "a limit of the config was exceeded"),
+    ("!", "  on the timeline: an alarm began"),
     ("RAM", "total minus available; cache is free"),
     ("stall", "time that tasks had to wait (PSI);"),
     ("", "  full: all of them at once"),

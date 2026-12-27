@@ -65,6 +65,7 @@ pub fn draw(view: &View, area: Rect, buf: &mut Buffer) {
     let pressure = snapshot.pressure.get().map(|pressure| pressure.io);
     let parts = vec![
         view.age(&snapshot.disks),
+        view.alarm(Panel::Disks),
         stall(view, pressure, area.width >= 42),
         position.map(Into::into),
     ];

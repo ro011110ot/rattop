@@ -3,7 +3,7 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 
 use super::{info, lines, temperature};
-use crate::model::{Gpu, percent as share};
+use crate::model::{Gpu, Panel, percent as share};
 use crate::theme::Metric;
 use crate::ui::View;
 use crate::ui::format::{fit, optional, percent, size};
@@ -30,6 +30,7 @@ pub fn draw(view: &View, area: Rect, buf: &mut Buffer) {
     };
     let note = info(vec![
         view.age(&snapshot.gpus),
+        view.alarm(Panel::Gpu),
         Some(first.source.label().into()),
     ]);
     let title = format!("GPU  {}", first.name);

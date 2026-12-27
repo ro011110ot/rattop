@@ -12,8 +12,8 @@ use super::{
     ColorChoice, Colors, Config, MAX_INTERVAL, MIN_INTERVAL, Preset, Settings, SymbolChoice,
     default_presets,
 };
-use crate::app::SortKey;
-use crate::model::Panel;
+use crate::app::{Rule, SortKey};
+use crate::model::{AlarmMetric, Panel};
 use crate::theme::{Gradient, Stop, parse_color};
 
 #[derive(Debug, Default, Deserialize)]
@@ -34,6 +34,8 @@ struct File {
     metric_colors: MetricColors,
     link_speed: BTreeMap<String, Spanned<f64>>,
     presets: Option<Vec<FilePreset>>,
+    notifications: Option<bool>,
+    alarms: Option<Vec<FileAlarm>>,
 }
 
 type Stops = Option<Spanned<Vec<Spanned<ColorStop>>>>;
@@ -63,6 +65,15 @@ struct ColorStop {
 struct FilePreset {
     name: String,
     panels: Spanned<Vec<Panel>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileAlarm {
+    metric: AlarmMetric,
+    limit: Spanned<f64>,
+    clear: Option<Spanned<f64>>,
+    seconds: Option<Spanned<f64>>,
 }
 
 pub fn parse(text: &str) -> Result<Config> {
@@ -99,6 +110,7 @@ pub fn parse(text: &str) -> Result<Config> {
             tree: file.tree.unwrap_or(default.tree),
             groups: file.groups.unwrap_or(default.groups),
             sort: file.sort.unwrap_or(default.sort),
+            notifications: file.notifications.unwrap_or(default.notifications),
         },
         presets,
         colors: Colors {
@@ -124,6 +136,7 @@ pub fn parse(text: &str) -> Result<Config> {
             None => Config::default().history,
         },
         link_speed: checker.speeds(file.link_speed)?,
+        alarms: checker.alarms(file.alarms)?,
     })
 }
 
@@ -162,6 +175,49 @@ impl Checker<'_> {
             result = default_presets();
         }
         Ok(result)
+    }
+
+    fn alarms(&self, alarms: Option<Vec<FileAlarm>>) -> Result<Vec<Rule>> {
+        let Some(alarms) = alarms else {
+            return Ok(Rule::defaults());
+        };
+        let mut rules = Vec::new();
+        for alarm in alarms {
+            let metric = alarm.metric;
+            let highest = if metric == AlarmMetric::Temperature {
+                150.0
+            } else {
+                100.0
+            };
+            let limit = self.range("limit", &alarm.limit, 1.0, highest)?;
+            let clear = match &alarm.clear {
+                Some(clear) => {
+                    let value = *clear.get_ref();
+                    let (is_right, side) = if metric.counts_down() {
+                        (value > limit, "above")
+                    } else {
+                        (value < limit && value > 0.0, "below")
+                    };
+                    if !is_right {
+                        let message = format!("clear must be {side} limit, not {value}");
+                        return Err(self.error(clear.span(), &message));
+                    }
+                    value
+                }
+                None => Rule::default_clear(metric, limit),
+            };
+            let seconds = match &alarm.seconds {
+                Some(seconds) => self.range("seconds", seconds, 0.0, 86_400.0)?,
+                None => 10.0,
+            };
+            rules.push(Rule {
+                metric,
+                limit,
+                clear,
+                time: Duration::from_secs_f64(seconds),
+            });
+        }
+        Ok(rules)
     }
 
     fn speeds(&self, speeds: BTreeMap<String, Spanned<f64>>) -> Result<BTreeMap<String, f64>> {

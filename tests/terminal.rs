@@ -144,7 +144,7 @@ fn options_are_saved() {
     let mut session = Session::running((80, 24));
     session.controller.write_all(b"o").unwrap();
     session.wait_for("OPTIONS");
-    // The last option is the sort column.
+    // The ninth option is the sort column.
     session.controller.write_all(b"jjjjjjjjls").unwrap();
     session.wait_for("Saved in");
     let config = std::fs::read_to_string(session.home.join("rstop/config.toml")).unwrap();

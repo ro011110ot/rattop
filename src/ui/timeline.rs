@@ -16,10 +16,12 @@ pub fn draw(view: &View, area: Rect, buf: &mut Buffer) {
     let count = usize::from(area.width).saturating_sub(start.len() + 5);
     let position = view.app.rewound_to();
     let position = position.and_then(|at| recorder.part(at, count));
+    let alarms = recorder.alarm_starts(count);
     let mut line = Line::styled(start, view.theme.dim);
     for (index, peak) in recorder.cpu_peaks(count).into_iter().enumerate() {
         line.push_span(match peak {
             _ if position == Some(index) => Span::styled("▲", view.theme.key),
+            _ if alarms[index] => Span::styled("!", view.theme.warning),
             Some(usage) => {
                 let style = view.theme.percent(Metric::Cpu, usage);
                 Span::styled(bar(usage, view.symbols), style)

@@ -96,6 +96,8 @@ pub struct Snapshot {
     pub processes: Sample<Vec<Process>>,
     /// The list of a recorded snapshot is shorter than that.
     pub process_count: Option<usize>,
+    /// Those that were on at this moment.
+    pub alarms: Vec<Alarm>,
 }
 
 impl Snapshot {
@@ -139,7 +141,90 @@ impl Default for Snapshot {
             gpus: Sample::Pending,
             processes: Sample::Pending,
             process_count: None,
+            alarms: Vec::new(),
         }
+    }
+}
+
+/// What an alarm can watch. The names are those of the config file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AlarmMetric {
+    Cpu,
+    Memory,
+    Swap,
+    Temperature,
+    Gpu,
+    DiskSpace,
+    PressureCpu,
+    PressureMemory,
+    PressureIo,
+    Battery,
+}
+
+impl AlarmMetric {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Cpu => "CPU",
+            Self::Memory => "memory",
+            Self::Swap => "swap",
+            Self::Temperature => "temperature",
+            Self::Gpu => "GPU",
+            Self::DiskSpace => "disk",
+            Self::PressureCpu => "CPU stall",
+            Self::PressureMemory => "memory stall",
+            Self::PressureIo => "disk stall",
+            Self::Battery => "battery",
+        }
+    }
+
+    pub fn unit(self) -> &'static str {
+        match self {
+            Self::Temperature => "°C",
+            _ => "%",
+        }
+    }
+
+    /// A battery is a problem when it is low.
+    pub fn counts_down(self) -> bool {
+        self == Self::Battery
+    }
+
+    pub fn panel(self) -> Option<Panel> {
+        match self {
+            Self::Cpu | Self::Temperature | Self::PressureCpu => Some(Panel::Cpu),
+            Self::Memory | Self::Swap | Self::PressureMemory => Some(Panel::Memory),
+            Self::DiskSpace | Self::PressureIo => Some(Panel::Disks),
+            Self::Gpu => Some(Panel::Gpu),
+            Self::Battery => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Alarm {
+    pub metric: AlarmMetric,
+    /// Mount point or graphics card.
+    pub name: Option<Arc<str>>,
+    pub value: f64,
+    /// When the limit was exceeded, which is before the alarm began.
+    pub since: Instant,
+}
+
+impl Alarm {
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    /// `CPU 97%` or `disk /home 96%`
+    pub fn text(&self) -> String {
+        let label = self.metric.label();
+        let name = self.name().map_or(String::new(), |name| format!(" {name}"));
+        format!("{label}{name} {:.0}{}", self.value, self.metric.unit())
+    }
+
+    pub fn is_same(&self, other: &Self) -> bool {
+        (self.metric, &self.name) == (other.metric, &other.name)
     }
 }
 

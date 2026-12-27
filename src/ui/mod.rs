@@ -19,7 +19,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 
 use crate::app::{App, Mode};
-use crate::model::{Battery, BatteryState, Panel, Sample};
+use crate::model::{Alarm, Battery, BatteryState, Panel, Sample};
 use crate::theme::Theme;
 
 pub use areas::{Areas, Hit};
@@ -44,6 +44,13 @@ impl View<'_> {
             let text = format!("{} s old", age.as_secs());
             Span::styled(text, self.theme.warning)
         })
+    }
+
+    /// A mark for the title of the panel that has the problem.
+    fn alarm(&self, panel: Panel) -> Option<Span<'static>> {
+        let mut alarms = self.app.snapshot.alarms.iter();
+        let found = alarms.any(|alarm| alarm.metric.panel() == Some(panel));
+        found.then(|| Span::styled("ALARM", self.theme.warning))
     }
 
     fn border(&self, panel: Panel, normal: Style) -> Style {
@@ -99,10 +106,12 @@ fn header(view: &View, area: Rect, buf: &mut Buffer) {
     // Most important first. What does not fit is left out.
     let mut add = |part: Vec<Span<'static>>| {
         let width: usize = part.iter().map(Span::width).sum();
-        if line.width() + 2 + width <= room {
+        let fits = line.width() + 2 + width <= room;
+        if fits {
             line.push_span("  ");
             line.extend(part);
         }
+        fits
     };
     if let Some(at) = app.stopped_at() {
         let age = view.real_now.saturating_duration_since(at).as_secs_f64();
@@ -111,6 +120,18 @@ fn header(view: &View, area: Rect, buf: &mut Buffer) {
             None => format!("PAUSED {}", format::duration(age)),
         };
         add(vec![Span::styled(text, theme.warning)]);
+    }
+    if !snapshot.alarms.is_empty() {
+        let texts: Vec<_> = snapshot.alarms.iter().map(Alarm::text).collect();
+        let count = texts.len();
+        let versions = [
+            format!("ALARM {}", texts.join(", ")),
+            format!("ALARMS: {count}"),
+        ];
+        // The first one that fits.
+        let _ = versions
+            .into_iter()
+            .any(|text| add(vec![Span::styled(text, theme.warning)]));
     }
     let cpu = snapshot.cpu.get();
     if let Some([one, five, fifteen]) = cpu.and_then(|cpu| cpu.load) {

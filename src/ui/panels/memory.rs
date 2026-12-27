@@ -3,7 +3,7 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 
 use super::{info, lines, stall};
-use crate::model::Memory;
+use crate::model::{Memory, Panel};
 use crate::theme::Metric;
 use crate::ui::View;
 use crate::ui::format::{fit, optional, percent, size};
@@ -14,6 +14,7 @@ pub fn draw(view: &View, area: Rect, buf: &mut Buffer) {
     let pressure = snapshot.pressure.get().map(|pressure| pressure.memory);
     let note = info(vec![
         view.age(&snapshot.memory),
+        view.alarm(Panel::Memory),
         stall(view, pressure, area.width >= 42),
     ]);
     let inner = frame(

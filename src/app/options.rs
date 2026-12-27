@@ -19,10 +19,11 @@ pub enum Setting {
     Tree,
     Groups,
     Sort,
+    Notifications,
 }
 
 impl Setting {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Interval,
         Self::Theme,
         Self::ThemeBackground,
@@ -32,6 +33,7 @@ impl Setting {
         Self::Tree,
         Self::Groups,
         Self::Sort,
+        Self::Notifications,
     ];
 
     /// The name in the config file.
@@ -46,6 +48,7 @@ impl Setting {
             Self::Tree => "tree",
             Self::Groups => "groups",
             Self::Sort => "sort",
+            Self::Notifications => "notifications",
         }
     }
 
@@ -60,6 +63,7 @@ impl Setting {
             Self::Tree => "process tree",
             Self::Groups => "processes by service, app and container",
             Self::Sort => "column that sorts the processes",
+            Self::Notifications => "alarms on the desktop too",
         }
     }
 
@@ -75,6 +79,7 @@ impl Setting {
             Self::Tree => on_off(settings.tree),
             Self::Groups => on_off(settings.groups),
             Self::Sort => settings.sort.name().into(),
+            Self::Notifications => on_off(settings.notifications),
         }
     }
 
@@ -89,6 +94,7 @@ impl Setting {
             Self::Tree => settings.tree = !settings.tree,
             Self::Groups => settings.groups = !settings.groups,
             Self::Sort => settings.sort = step(&SortKey::ALL, &settings.sort, by),
+            Self::Notifications => settings.notifications = !settings.notifications,
         }
     }
 }

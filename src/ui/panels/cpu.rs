@@ -4,7 +4,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 
 use super::{info_within, stall, temperature};
-use crate::model::{Core, Cpu, Fan, Snapshot};
+use crate::model::{Core, Cpu, Fan, Panel, Snapshot};
 use crate::theme::Metric;
 use crate::ui::View;
 use crate::ui::format::{fit, percent};
@@ -32,6 +32,7 @@ pub fn draw(view: &View, area: Rect, buf: &mut Buffer) {
     let fans = sensors.and_then(|sensors| fans(&sensors.fans));
     let parts = vec![
         view.age(&snapshot.cpu),
+        view.alarm(Panel::Cpu),
         usage,
         cpu.mhz.map(|mhz| clock(mhz).into()),
         package.map(|value| temperature(view, value)),

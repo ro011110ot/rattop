@@ -1,5 +1,6 @@
 //! State of the program and all changes to it. No I/O and no drawing here.
 
+mod alarms;
 mod details;
 mod options;
 mod processes;
@@ -12,9 +13,11 @@ use std::time::{Duration, Instant};
 use crate::collect::{Source, Update};
 use crate::config::{Config, Settings};
 use crate::model::{History, Panel, Process, ProcessId, Sample, Snapshot};
+use alarms::Alarms;
 use options::{step, step_interval};
 use recorder::Recorder;
 
+pub use alarms::{Notice, Rule};
 pub use details::Details;
 pub use options::Setting;
 pub use processes::{GroupRow, ProcessView, Row, SortKey};
@@ -160,12 +163,16 @@ pub struct App {
     pub network_offset: usize,
     pub dialog: Option<Dialog>,
     pub message: Option<Message>,
+    alarms: Alarms,
+    /// Not yet fetched by the caller.
+    notices: Vec<Notice>,
 }
 
 impl App {
     /// `settings` are those of the config with the changes from the command line.
     pub fn new(host: String, config: Config, settings: Settings, themes: Vec<String>) -> Self {
         let recorder = Recorder::new(config.history);
+        let alarms = Alarms::new(config.alarms.clone());
         let mut app = Self {
             host,
             config,
@@ -183,6 +190,8 @@ impl App {
             network_offset: 0,
             dialog: None,
             message: None,
+            alarms,
+            notices: Vec::new(),
         };
         if !app.themes.contains(&settings.theme) {
             app.themes.push(settings.theme.clone());
@@ -289,9 +298,18 @@ impl App {
                 snapshot.pressure = pressure;
                 snapshot.disks = disks;
                 snapshot.network = network;
+                let at = snapshot.cpu.at();
+                let notices = at.map(|at| self.alarms.update(snapshot, at));
+                snapshot.alarms = self.alarms.active();
                 history.push(snapshot);
                 self.recorder.record(snapshot);
                 self.follow_recorder();
+                if let (Some(at), Some(notices)) = (at, notices) {
+                    for notice in notices {
+                        self.show_message(notice.text.clone(), notice.started, at);
+                        self.notices.push(notice);
+                    }
+                }
             }
             Update::Processes(processes) => {
                 snapshot.set_processes(processes);
@@ -327,6 +345,11 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Alarms that have started or ended since the last call.
+    pub fn take_notices(&mut self) -> Vec<Notice> {
+        std::mem::take(&mut self.notices)
     }
 
     pub fn show_message(&mut self, text: String, is_error: bool, now: Instant) {
@@ -672,6 +695,8 @@ fn fail(snapshot: &mut Snapshot, source: Source) {
             snapshot.pressure = Sample::Unavailable;
             snapshot.disks = Sample::Unavailable;
             snapshot.network = Sample::Unavailable;
+            // They are checked with every sample of this source.
+            snapshot.alarms = Vec::new();
         }
         Source::Processes => snapshot.processes = Sample::Unavailable,
         Source::Sensors => {
@@ -687,6 +712,7 @@ fn fail(snapshot: &mut Snapshot, source: Source) {
 mod tests {
     use super::processes::tests::process;
     use super::*;
+    use crate::model::AlarmMetric;
 
     fn app() -> App {
         let mut app = test_app(Config::default());
@@ -924,6 +950,32 @@ mod tests {
         assert_eq!(usage(&app), 10.0);
         app.update(Action::Rewind(60), now);
         assert_eq!((usage(&app), app.stopped_at()), (77.0, None));
+    }
+
+    #[test]
+    fn alarms_belong_to_their_moment() {
+        let mut config = Config::default();
+        config.alarms = vec![Rule::new(AlarmMetric::Cpu, 90.0, 5)];
+        let mut app = test_app(config);
+        let start = Instant::now();
+        for second in 0..60 {
+            let usage = if (20..40).contains(&second) {
+                99.0
+            } else {
+                9.0
+            };
+            app.apply(system(start + Duration::from_secs(second), usage));
+        }
+        let now = start + Duration::from_secs(60);
+        let started: Vec<_> = app.take_notices().iter().map(|n| n.started).collect();
+        assert_eq!((started, app.take_notices()), (vec![true, false], vec![]));
+        assert!(app.snapshot.alarms.is_empty());
+        app.update(Action::Rewind(-30), now);
+        assert_eq!(app.snapshot.alarms[0].metric, AlarmMetric::Cpu);
+        app.update(Action::Rewind(-10), now);
+        assert!(app.snapshot.alarms.is_empty());
+        let marks = app.recorder.alarm_starts(600);
+        assert_eq!(marks.iter().filter(|mark| **mark).count(), 1);
     }
 
     #[test]

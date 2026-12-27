@@ -6,6 +6,7 @@ mod control;
 mod input;
 mod logging;
 mod model;
+mod notify;
 mod theme;
 mod tui;
 mod ui;
@@ -28,6 +29,7 @@ use app::{App, Effect, Target};
 use cli::Args;
 use collect::{Pace, Roots, Update, Watched};
 use config::{Config, Settings};
+use notify::Notifier;
 use theme::{Palette, Theme};
 use tui::Tui;
 use ui::{Areas, View};
@@ -41,6 +43,8 @@ enum Message {
     InputFailed(std::io::Error),
     Update(Update),
     Signal(i32),
+    /// Something for the user from another thread.
+    Problem(String),
 }
 
 fn main() -> ExitCode {
@@ -107,6 +111,10 @@ fn run(args: &Args) -> Result<Option<i32>> {
     let tui = Tui::new().context("cannot use the terminal")?;
     spawn_input(sender.clone())?;
     collect::start(&roots, &pace, &watched, &sender, Message::Update)?;
+    let report = sender.clone();
+    let notifier = Notifier::start(move |text| {
+        let _ = report.try_send(Message::Problem(text));
+    })?;
     drop(sender);
     Program {
         app,
@@ -117,6 +125,7 @@ fn run(args: &Args) -> Result<Option<i32>> {
         pace,
         watched,
         roots,
+        notifier,
         tui,
         areas: Areas::default(),
     }
@@ -140,6 +149,7 @@ struct Program {
     pace: Pace,
     watched: Watched,
     roots: Roots,
+    notifier: Notifier,
     tui: Tui,
     areas: Areas,
 }
@@ -198,7 +208,8 @@ impl Program {
                 }
                 self.use_settings();
             }
-            Message::Update(update) => self.app.apply(update),
+            Message::Update(update) => self.apply(update),
+            Message::Problem(text) => self.app.show_message(text, true, Instant::now()),
             // Somebody else has stopped and continued us.
             Message::Signal(SIGCONT) => self.tui.enter_again()?,
             Message::Signal(signal) => return Ok(ControlFlow::Break(Some(signal))),
@@ -207,6 +218,16 @@ impl Program {
             }
         }
         Ok(ControlFlow::Continue(()))
+    }
+
+    fn apply(&mut self, update: Update) {
+        self.app.apply(update);
+        for notice in self.app.take_notices() {
+            tracing::warn!("{}", notice.text);
+            if self.app.settings().notifications {
+                self.notifier.send(notice.text);
+            }
+        }
     }
 
     /// Brings everything outside of the app in line with it.
@@ -293,7 +314,7 @@ impl Program {
             match message {
                 Message::Signal(SIGCONT) => break,
                 Message::Signal(signal) => return Ok(ControlFlow::Break(Some(signal))),
-                Message::Update(update) => self.app.apply(update),
+                Message::Update(update) => self.apply(update),
                 _ => {}
             }
         }

@@ -71,6 +71,7 @@ fn value(settings: &Settings, key: &str) -> Option<Value> {
         "tree" => settings.tree.into(),
         "groups" => settings.groups.into(),
         "sort" => settings.sort.name().into(),
+        "notifications" => settings.notifications.into(),
         _ => return None,
     })
 }
@@ -114,6 +115,7 @@ mod tests {
             "tree",
             "groups",
             "sort",
+            "notifications",
         ];
         let text = edit(TEMPLATE, &settings(), &keys).unwrap();
         assert_eq!(Config::parse(&text).unwrap().settings, settings());
