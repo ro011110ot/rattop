@@ -2,6 +2,7 @@
 //! passwords.
 
 mod json;
+mod prometheus;
 
 use std::collections::HashMap;
 use std::sync::mpsc::sync_channel;
@@ -13,6 +14,7 @@ use crate::collect::{self, Pace, Roots, Source, Update, Watched};
 use crate::model::Snapshot;
 
 pub use json::json;
+pub use prometheus::Exporter;
 
 /// For slow sources, in addition to the interval.
 const PATIENCE: Duration = Duration::from_secs(3);

@@ -48,6 +48,10 @@ pub struct Args {
     #[arg(long, requires = "once")]
     pub json: bool,
 
+    /// Serve metrics for Prometheus without a terminal, until a signal ends it
+    #[arg(long, conflicts_with = "once")]
+    pub serve: bool,
+
     /// Print a commented config file with all defaults
     #[arg(long)]
     pub default_config: bool,

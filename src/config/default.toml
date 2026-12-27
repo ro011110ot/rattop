@@ -90,6 +90,13 @@ history_minutes = 10
 # metric = "battery"
 # limit = 10
 
+# Metrics for Prometheus at http://127.0.0.1:9469/metrics while rsTOP runs, also without a
+# terminal: rstop --serve. There is no password, so with any other address than 127.0.0.1
+# everybody in the network can read them. Command lines are never part of it.
+# [prometheus]
+# enabled = false
+# address = "127.0.0.1:9469"
+
 # Presets for the keys p and P. Your own list replaces this one.
 # Panels: cpu, memory, disks, network, gpu and processes.
 # [[presets]]

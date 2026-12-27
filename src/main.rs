@@ -31,7 +31,8 @@ use app::{App, Effect, Target};
 use cli::Args;
 use collect::{Pace, Roots, Update, Watched};
 use config::{Config, Settings};
-use model::Priority;
+use export::Exporter;
+use model::{Priority, Snapshot};
 use notify::Notifier;
 use theme::{Palette, Theme};
 use tui::Tui;
@@ -99,6 +100,9 @@ fn run(args: &Args) -> Result<Option<i32>> {
             result => Ok(result.map(|()| None)?),
         };
     }
+    if args.serve {
+        return serve(&config, &settings).map(|()| None);
+    }
     let palette = theme::load(&settings.theme);
     let (palette, warning) = match palette {
         Ok(palette) => (palette, None),
@@ -115,6 +119,14 @@ fn run(args: &Args) -> Result<Option<i32>> {
     let mut app = App::new(host, config, settings.clone(), theme::names());
     if let Some(warning) = warning {
         app.show_message(warning, true, Instant::now());
+    }
+    let mut exporter = None;
+    if app.config.prometheus.enabled {
+        // A second rsTOP at the same time is normal, and only one can have the port.
+        match Exporter::start(app.config.prometheus.address) {
+            Ok((started, _)) => exporter = Some(started),
+            Err(error) => app.show_message(format!("{error:#}"), true, Instant::now()),
+        }
     }
     let pace = Pace::new(settings.interval);
     let watched = Watched::default();
@@ -139,10 +151,35 @@ fn run(args: &Args) -> Result<Option<i32>> {
         watched,
         roots,
         notifier,
+        exporter,
         tui,
         areas: Areas::default(),
     }
     .run(&receiver)
+}
+
+/// Runs until a signal ends it, which is no error for a service.
+fn serve(config: &Config, settings: &Settings) -> Result<()> {
+    let (exporter, address) = Exporter::start(config.prometheus.address)?;
+    let (sender, receiver) = sync_channel(64);
+    spawn_signals(sender.clone())?;
+    let (pace, watched) = (Pace::new(settings.interval), Watched::default());
+    collect::start(&Roots::default(), &pace, &watched, &sender, Message::Update)?;
+    drop(sender);
+    println!("Metrics at http://{address}/metrics");
+    let mut snapshot = Snapshot::default();
+    for message in receiver {
+        match message {
+            Message::Update(update) => {
+                update.store(&mut snapshot);
+                exporter.set(&snapshot);
+            }
+            Message::Signal(SIGCONT) => {}
+            Message::Signal(_) => return Ok(()),
+            _ => {}
+        }
+    }
+    bail!("all collectors have stopped")
 }
 
 fn new_theme(config: &Config, settings: &Settings, palette: &Palette) -> Theme {
@@ -163,6 +200,7 @@ struct Program {
     watched: Watched,
     roots: Roots,
     notifier: Notifier,
+    exporter: Option<Exporter>,
     tui: Tui,
     areas: Areas,
 }
@@ -239,6 +277,9 @@ impl Program {
 
     fn apply(&mut self, update: Update) {
         self.app.apply(update);
+        if let Some(exporter) = &self.exporter {
+            exporter.set(self.app.live());
+        }
         for notice in self.app.take_notices() {
             tracing::warn!("{}", notice.text);
             if self.app.settings().notifications {

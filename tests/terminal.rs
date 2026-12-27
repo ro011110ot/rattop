@@ -210,3 +210,24 @@ fn once_prints_json() {
             .all(|process| process.get("command").is_none())
     );
 }
+
+#[test]
+fn serve_ends_with_a_signal() {
+    let name = format!("rstop-serve-{}.toml", std::process::id());
+    let config = std::env::temp_dir().join(name);
+    // Port 0 is any free one.
+    std::fs::write(&config, "[prometheus]\naddress = \"127.0.0.1:0\"\n").unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rstop"))
+        .args(["--serve", "--log-level", "off", "--config"])
+        .arg(&config)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut start = [0; 7];
+    let output = child.stdout.as_mut().unwrap();
+    output.read_exact(&mut start).unwrap();
+    std::fs::remove_file(config).unwrap();
+    kill_process(Pid::from_child(&child), Signal::TERM).unwrap();
+    assert_eq!(&start, b"Metrics");
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+}

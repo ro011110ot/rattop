@@ -260,6 +260,13 @@ impl App {
         self.panels.contains(&panel)
     }
 
+    /// The newest values, whatever is on the screen.
+    pub fn live(&self) -> &Snapshot {
+        self.paused
+            .as_ref()
+            .map_or(&self.snapshot, |paused| &paused.snapshot)
+    }
+
     /// The moment on the screen, if it is not live.
     pub fn stopped_at(&self) -> Option<Instant> {
         let paused = self.paused.as_ref()?;
@@ -1024,6 +1031,7 @@ mod tests {
         // Collecting goes on without changing the picture.
         app.apply(system(now, 77.0));
         assert_eq!(usage(&app), 0.0);
+        assert_eq!(app.live().cpu.get().unwrap().usage, Some(77.0));
         app.update(Action::Rewind(10), now);
         assert_eq!(usage(&app), 10.0);
         app.update(Action::Rewind(60), now);

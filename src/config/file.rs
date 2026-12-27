@@ -9,8 +9,8 @@ use serde::Deserialize;
 use toml::Spanned;
 
 use super::{
-    ColorChoice, Colors, Config, MAX_INTERVAL, MIN_INTERVAL, Preset, Settings, SymbolChoice,
-    default_presets,
+    ColorChoice, Colors, Config, MAX_INTERVAL, MIN_INTERVAL, Preset, Prometheus, Settings,
+    SymbolChoice, default_presets,
 };
 use crate::app::{Rule, SortKey};
 use crate::model::{AlarmMetric, Panel};
@@ -36,6 +36,7 @@ struct File {
     presets: Option<Vec<FilePreset>>,
     notifications: Option<bool>,
     alarms: Option<Vec<FileAlarm>>,
+    prometheus: FilePrometheus,
 }
 
 type Stops = Option<Spanned<Vec<Spanned<ColorStop>>>>;
@@ -65,6 +66,13 @@ struct ColorStop {
 struct FilePreset {
     name: String,
     panels: Spanned<Vec<Panel>>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct FilePrometheus {
+    enabled: bool,
+    address: Option<Spanned<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -137,6 +145,19 @@ pub fn parse(text: &str) -> Result<Config> {
         },
         link_speed: checker.speeds(file.link_speed)?,
         alarms: checker.alarms(file.alarms)?,
+        prometheus: Prometheus {
+            enabled: file.prometheus.enabled,
+            address: match file.prometheus.address {
+                Some(text) => text.get_ref().parse().map_err(|_| {
+                    let message = format!(
+                        "\"{}\" is no IP address and port like \"127.0.0.1:9469\"",
+                        text.get_ref()
+                    );
+                    checker.error(text.span(), &message)
+                })?,
+                None => Prometheus::default().address,
+            },
+        },
     })
 }
 

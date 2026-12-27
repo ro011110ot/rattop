@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::ErrorKind;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -38,8 +39,24 @@ pub struct Config {
     pub history: Duration,
     /// Empty if there should be none.
     pub alarms: Vec<Rule>,
+    pub prometheus: Prometheus,
     /// Mbit/s.
     link_speed: BTreeMap<String, f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Prometheus {
+    pub enabled: bool,
+    pub address: SocketAddr,
+}
+
+impl Default for Prometheus {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            address: (Ipv4Addr::LOCALHOST, 9469).into(),
+        }
+    }
 }
 
 /// What the options menu can change.
@@ -104,6 +121,7 @@ impl Default for Config {
             critical_temperature: None,
             history: Duration::from_secs(600),
             alarms: Rule::defaults(),
+            prometheus: Prometheus::default(),
             link_speed: BTreeMap::new(),
         }
     }
@@ -350,6 +368,11 @@ mod tests {
                 "clear must be above",
             ),
             ("[[alarms]]\nmetric = \"rain\"\nlimit = 1", 2, "rain"),
+            (
+                "[prometheus]\naddress = \"localhost\"",
+                2,
+                "IP address and port",
+            ),
             ("critical_temperature = 9", 1, "40 to 150"),
             ("\npreset = \"nope\"", 2, "there is no preset \"nope\""),
             (
