@@ -57,6 +57,7 @@ impl Palette {
             temperature: gradient("temp"),
             disk: gradient("used"),
             network: gradient("download"),
+            pressure: gradient("cpu"),
         }
     }
 }

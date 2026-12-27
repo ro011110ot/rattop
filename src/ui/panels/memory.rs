@@ -2,7 +2,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 
-use super::{info, lines};
+use super::{info, lines, stall};
 use crate::model::Memory;
 use crate::theme::Metric;
 use crate::ui::View;
@@ -11,7 +11,11 @@ use crate::ui::widgets::{Point, frame, graph, meter};
 
 pub fn draw(view: &View, area: Rect, buf: &mut Buffer) {
     let snapshot = &view.app.snapshot;
-    let note = info(vec![view.age(&snapshot.memory)]);
+    let pressure = snapshot.pressure.get().map(|pressure| pressure.memory);
+    let note = info(vec![
+        view.age(&snapshot.memory),
+        stall(view, pressure, area.width >= 42),
+    ]);
     let inner = frame(
         "MEM",
         note,

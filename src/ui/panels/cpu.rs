@@ -3,7 +3,7 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 
-use super::{info_within, temperature};
+use super::{info_within, stall, temperature};
 use crate::model::{Core, Cpu, Fan, Snapshot};
 use crate::theme::Metric;
 use crate::ui::View;
@@ -35,6 +35,7 @@ pub fn draw(view: &View, area: Rect, buf: &mut Buffer) {
         usage,
         cpu.mhz.map(|mhz| clock(mhz).into()),
         package.map(|value| temperature(view, value)),
+        stall(view, snapshot.pressure.get().map(|p| p.cpu), false),
         cpu.watts.map(|watts| format!("{watts:.1} W").into()),
         fans.map(Into::into),
     ];

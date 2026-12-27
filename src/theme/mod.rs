@@ -47,6 +47,7 @@ pub enum Metric {
     Temperature,
     Disk,
     Network,
+    Pressure,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -190,6 +191,7 @@ pub struct Gradients {
     pub temperature: Gradient,
     pub disk: Gradient,
     pub network: Gradient,
+    pub pressure: Gradient,
 }
 
 impl Theme {
@@ -265,6 +267,7 @@ impl Theme {
             Metric::Temperature => &gradients.temperature,
             Metric::Disk => &gradients.disk,
             Metric::Network => &gradients.network,
+            Metric::Pressure => &gradients.pressure,
         };
         Style::new().fg(gradient.color(percent, self.depth))
     }

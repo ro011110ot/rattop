@@ -39,7 +39,8 @@ sort = "cpu"
 #     { percent = 90, color = "#e63c3c" },
 # ]
 
-# The same for single metrics: cpu, memory, swap, gpu, temperature, disk and network.
+# The same for single metrics: cpu, memory, swap, gpu, temperature, disk, network and
+# pressure.
 # [metric_colors]
 # temperature = [{ percent = 0, color = "#4060ff" }, { percent = 100, color = "#ff0000" }]
 

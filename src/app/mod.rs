@@ -251,11 +251,13 @@ impl App {
             Update::System {
                 cpu,
                 memory,
+                pressure,
                 disks,
                 network,
             } => {
                 snapshot.cpu = cpu;
                 snapshot.memory = memory;
+                snapshot.pressure = pressure;
                 snapshot.disks = disks;
                 snapshot.network = network;
                 history.push(snapshot);
@@ -576,6 +578,7 @@ fn fail(snapshot: &mut Snapshot, source: Source) {
         Source::System => {
             snapshot.cpu = Sample::Unavailable;
             snapshot.memory = Sample::Unavailable;
+            snapshot.pressure = Sample::Unavailable;
             snapshot.disks = Sample::Unavailable;
             snapshot.network = Sample::Unavailable;
         }

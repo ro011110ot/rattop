@@ -11,6 +11,7 @@ mod network;
 mod pace;
 mod perf;
 mod power;
+mod pressure;
 mod process;
 mod rate;
 mod sensors;
@@ -26,8 +27,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::model::{
-    Battery, Cpu, Disk, Filesystem, Gpu, Interface, Memory, Process, ProcessDetails, Sample,
-    Sensors,
+    Battery, Cpu, Disk, Filesystem, Gpu, Interface, Memory, Pressure, Process, ProcessDetails,
+    Sample, Sensors,
 };
 use rate::Now;
 
@@ -68,6 +69,7 @@ pub enum Update {
     System {
         cpu: Sample<Cpu>,
         memory: Sample<Memory>,
+        pressure: Sample<Pressure>,
         disks: Sample<Vec<Disk>>,
         network: Sample<Vec<Interface>>,
     },
@@ -184,6 +186,7 @@ fn repeat<M>(
 struct System {
     cpu: cpu::CpuCollector,
     memory: memory::MemoryCollector,
+    pressure: pressure::PressureCollector,
     disks: disk::DiskCollector,
     network: network::NetworkCollector,
     power: power::PowerCollector,
@@ -195,6 +198,7 @@ impl System {
         Self {
             cpu: cpu::CpuCollector::new(roots),
             memory: memory::MemoryCollector::new(roots),
+            pressure: pressure::PressureCollector::new(roots),
             disks: disk::DiskCollector::new(roots),
             network: network::NetworkCollector::new(roots),
             power: power::PowerCollector::new(roots),
@@ -212,6 +216,7 @@ impl Collector for System {
         Some(Update::System {
             cpu: Sample::new(at, cpu.map(|cpu| Cpu { watts, ..cpu })),
             memory: Sample::new(at, self.memory.sample()),
+            pressure: Sample::new(at, self.pressure.sample(seconds)),
             disks: Sample::new(at, self.disks.sample(seconds)),
             network: Sample::new(at, self.network.sample(seconds)),
         })

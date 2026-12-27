@@ -76,6 +76,23 @@ fn system(step: usize, now: Instant) -> Update {
     Update::System {
         cpu: Sample::new(now, Some(cpu(step))),
         memory: Sample::new(now, Some(memory)),
+        pressure: Sample::new(
+            now,
+            Some(Pressure {
+                cpu: Stall {
+                    some: Some(18.0),
+                    full: Some(0.0),
+                },
+                memory: Stall {
+                    some: Some(0.0),
+                    full: Some(0.0),
+                },
+                io: Stall {
+                    some: Some(62.0),
+                    full: Some(41.0),
+                },
+            }),
+        ),
         disks: Sample::new(now, Some(vec![disk("nvme0n1", 4.0), disk("sda", 97.0)])),
         network: Sample::new(now, Some(network)),
     }

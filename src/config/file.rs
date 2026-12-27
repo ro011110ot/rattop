@@ -46,6 +46,7 @@ struct MetricColors {
     temperature: Stops,
     disk: Stops,
     network: Stops,
+    pressure: Stops,
 }
 
 #[derive(Debug, Deserialize)]
@@ -106,6 +107,7 @@ pub fn parse(text: &str) -> Result<Config> {
             temperature: checker.gradient("metric_colors.temperature", metrics.temperature)?,
             disk: checker.gradient("metric_colors.disk", metrics.disk)?,
             network: checker.gradient("metric_colors.network", metrics.network)?,
+            pressure: checker.gradient("metric_colors.pressure", metrics.pressure)?,
         },
         critical_temperature: match file.critical_temperature {
             Some(value) => Some(checker.range("critical_temperature", &value, 40.0, 150.0)?),

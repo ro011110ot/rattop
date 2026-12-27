@@ -13,7 +13,7 @@ use crate::theme::Metric;
 const DETAILS_WIDTH: u16 = 100;
 const DETAILS_GRAPH: u16 = 4;
 
-const HELP: [(&str, &str); 36] = [
+const HELP: [(&str, &str); 38] = [
     ("Up Down  j k", "select a process"),
     ("PgUp PgDn  Ctrl-U Ctrl-D", "one page"),
     ("Home End  g G", "first, last"),
@@ -42,6 +42,8 @@ const HELP: [(&str, &str); 36] = [
     ("q  Ctrl-C", "quit"),
     ("", ""),
     ("RAM", "total minus available; cache is free"),
+    ("stall", "time that tasks had to wait (PSI);"),
+    ("", "  full: all of them at once"),
     ("Disk %", "time with requests in flight; an"),
     ("", "  NVMe disk at 100% can do still more"),
     ("Net color", "share of the link speed, else of"),

@@ -68,6 +68,7 @@ struct Colors {
     temperature: Option<Gradient>,
     disk: Option<Gradient>,
     network: Option<Gradient>,
+    pressure: Option<Gradient>,
 }
 
 impl Default for Settings {
@@ -144,6 +145,7 @@ impl Config {
             temperature: choose(&colors.temperature, &theme.temperature),
             disk: choose(&colors.disk, &theme.disk),
             network: choose(&colors.network, &theme.network),
+            pressure: choose(&colors.pressure, &theme.pressure),
         }
     }
 

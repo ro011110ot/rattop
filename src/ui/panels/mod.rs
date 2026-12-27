@@ -11,7 +11,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 
 use super::View;
-use crate::model::Temperature;
+use crate::model::{Stall, Temperature};
 use crate::theme::Metric;
 
 /// 30 °C counts as 0 %, the critical temperature as 100 %.
@@ -24,6 +24,20 @@ fn temperature(view: &View, value: Temperature) -> Span<'static> {
     let percent = (value.celsius - COOL) / (critical - COOL) * 100.0;
     let style = view.theme.percent(Metric::Temperature, percent);
     Span::styled(format!("{:.0}°C", value.celsius), style)
+}
+
+/// `stall 12% full 3%`: the share of time that tasks had to wait. `full` needs more space.
+fn stall(view: &View, value: Option<Stall>, with_full: bool) -> Option<Span<'static>> {
+    let stall = value?;
+    let some = stall.some?;
+    let mut text = format!("stall {some:.0}%");
+    if let Some(full) = stall.full.filter(|_| with_full) {
+        text.push_str(&format!(" full {full:.0}%"));
+    }
+    Some(Span::styled(
+        text,
+        view.theme.percent(Metric::Pressure, some),
+    ))
 }
 
 /// Draws lines from the top and leaves out what does not fit. Returns the space below.

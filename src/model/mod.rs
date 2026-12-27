@@ -86,6 +86,7 @@ impl<T> Sample<T> {
 pub struct Snapshot {
     pub cpu: Sample<Cpu>,
     pub memory: Sample<Memory>,
+    pub pressure: Sample<Pressure>,
     pub disks: Sample<Vec<Disk>>,
     pub filesystems: Sample<Vec<Filesystem>>,
     pub network: Sample<Vec<Interface>>,
@@ -100,6 +101,7 @@ impl Default for Snapshot {
         Self {
             cpu: Sample::Pending,
             memory: Sample::Pending,
+            pressure: Sample::Pending,
             disks: Sample::Pending,
             filesystems: Sample::Pending,
             network: Sample::Pending,
@@ -219,6 +221,23 @@ impl Memory {
 pub struct Zram {
     pub original: u64,
     pub stored: u64,
+}
+
+/// How much of the time tasks had to wait for a resource. A busy resource alone is no
+/// problem, waiting is.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pressure {
+    pub cpu: Stall,
+    pub memory: Stall,
+    pub io: Stall,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stall {
+    /// At least one task was waiting.
+    pub some: Option<f64>,
+    /// All tasks were waiting at the same time.
+    pub full: Option<f64>,
 }
 
 /// A whole block device. Rates are bytes per second.

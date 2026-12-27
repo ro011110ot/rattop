@@ -2,7 +2,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 
-use super::{info, lines, window};
+use super::{info_within, lines, stall, window};
 use crate::model::{Disk, Filesystem, Panel, Snapshot};
 use crate::theme::Metric;
 use crate::ui::View;
@@ -62,7 +62,13 @@ pub fn draw(view: &View, area: Rect, buf: &mut Buffer) {
     let entries = entries(snapshot, compact);
     let height = usize::from(area.height.saturating_sub(2));
     let (offset, position) = window(entries.len(), height, app.disk_offset);
-    let note = info(vec![view.age(&snapshot.disks), position.map(Into::into)]);
+    let pressure = snapshot.pressure.get().map(|pressure| pressure.io);
+    let parts = vec![
+        view.age(&snapshot.disks),
+        stall(view, pressure, area.width >= 42),
+        position.map(Into::into),
+    ];
+    let note = info_within(parts, usize::from(area.width).saturating_sub(12));
     let border = view.border(Panel::Disks, view.theme.borders.memory);
     let inner = frame("DISK", note, border, view.theme, area, buf);
     let width = usize::from(inner.width);
