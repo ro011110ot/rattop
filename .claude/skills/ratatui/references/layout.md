@@ -60,3 +60,20 @@ pub fn hit(area: Rect, column: u16, row: u16) -> bool {
 ## Cost
 Results are cached per thread in an LRU cache (500 entries, `Layout::init_cache`).
 Do not run the solver per table row; compute simple splits with plain arithmetic.
+
+## Panels that can be switched off
+`Constraint::Fill(0)` takes no space next to another `Fill`, so one layout can serve both
+states. `spacing` still leaves its gap; build the constraint list at runtime if you use it.
+
+```rust
+use ratatui::layout::{Constraint, Layout, Rect};
+
+pub fn with_side_panel(area: Rect, visible: bool) -> (Rect, Option<Rect>) {
+    let side = Constraint::Fill(u16::from(visible));
+    let [main, side] = area.layout(&Layout::horizontal([Constraint::Fill(2), side]));
+    (main, visible.then_some(side))
+}
+```
+
+If the constraints cannot all be met, the split is only an approximation. Check the size
+first and show a "terminal too small" message instead of relying on it.

@@ -14,7 +14,7 @@ and public signatures from the source at that tag, without unit tests.
 - [x] `layout`: `Layout`, `Constraint`, `Flex`, `Spacing`, `Rect`, iterators, `Margin`,
   `Offset`, `Position`, `Size`, `Direction`, alignment
 - [x] `style`: `Style`, `Modifier`, `Color`, `Stylize`, anstyle and palette conversion
-- [ ] `style::palette::{material, tailwind}` (constant tables)
+- [x] `style::palette::{material, tailwind}` (constant tables)
 - [x] `symbols`: bar, block, border, braille, half_block, line, marker, merge, pixel,
   scrollbar, shade
 - [x] `terminal`: `Terminal`, `Frame`, `Viewport`, render, resize, inline, cursor
@@ -54,5 +54,5 @@ and public signatures from the source at that tag, without unit tests.
   messages and dependency updates)
 
 ## ratatui.rs
-- [ ] concepts
-- [ ] recipes
+- [x] concepts, with the code they include
+- [x] recipes, with the code they include (images not viewed)

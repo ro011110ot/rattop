@@ -77,8 +77,10 @@ fn render(frame: &mut Frame) {
 - The cursor is hidden unless the callback calls `frame.set_cursor_position(..)`.
 - `try_draw` takes a callback returning `Result`. If the callback fails, nothing is
   written. If the backend fails, treat it as fatal and restore the terminal.
-- After writing to the screen outside Ratatui (such as after Ctrl-Z and `fg`), call
-  `terminal.clear()` to force a full redraw.
+- After writing to the screen outside Ratatui (such as after Ctrl-Z and `fg`), force a
+  full redraw with `terminal.resize(terminal.size()?.into())`.
+- Avoid `terminal.clear()`: it asks the terminal for the cursor position and waits for the
+  answer on stdin. With a thread blocked in `event::read`, it fails after 2 seconds.
 - `Viewport::Fixed` is not resized automatically; fullscreen and inline are.
 - With inline and fixed viewports, `frame.area()` may not start at (0, 0).
 - Ratatui has no input handling; use `ratatui::crossterm::event` directly.
@@ -169,3 +171,52 @@ pub fn run(terminal: &mut DefaultTerminal, rx: &Receiver<Message>) -> io::Result
 Worth copying: print results only after the terminal is restored, and with
 `tracing_appender::non_blocking` keep the `WorkerGuard` alive until the end, or the last
 log lines are lost.
+
+## Leaving the screen for a moment (Ctrl-Z, external program)
+Do not call `init` again to come back: every call adds another panic hook. Re-enter by
+hand and clear, because Ratatui does not know that the screen has changed.
+
+```rust
+use std::io::{self, stdout};
+
+use ratatui::DefaultTerminal;
+use ratatui::crossterm::event::{DisableMouseCapture, EnableMouseCapture};
+use ratatui::crossterm::execute;
+use ratatui::crossterm::terminal::{EnterAlternateScreen, enable_raw_mode};
+
+/// `action` stops the process or runs the other program.
+pub fn suspended<T>(
+    terminal: &mut DefaultTerminal,
+    action: impl FnOnce() -> io::Result<T>,
+) -> io::Result<T> {
+    execute!(stdout(), DisableMouseCapture)?;
+    terminal.show_cursor()?;
+    ratatui::try_restore()?;
+    let result = action();
+    // Come back even if the action failed.
+    enable_raw_mode()?;
+    execute!(stdout(), EnterAlternateScreen, EnableMouseCapture)?;
+    // Clears and redraws everything, unlike `clear` without asking for the cursor.
+    let size = terminal.size()?;
+    terminal.resize(size.into())?;
+    result
+}
+```
+
+An input thread that blocks in `event::read` keeps reading while an external program
+runs and steals its keys. Stop it first. Ctrl-Z stops all threads, so it has no such
+problem. In raw mode Ctrl-Z and Ctrl-C arrive as key events, not as signals.
+
+## Panics and exits
+- `restore()` does not show the cursor. `Terminal` does that when it is dropped, so
+  `panic = "abort"`, `process::exit` or a leaked terminal leaves the cursor hidden.
+- The panic hook is global. A panic in **any** thread restores the terminal, while the
+  UI thread keeps drawing on the normal screen. Report the end of a worker through the
+  channel and leave the main loop, or re-enter the screen.
+- Never panic inside the hook (no `unwrap`), or the original message is lost.
+
+## Structure
+The Elm pattern fits a monitor: events become messages, `update(&mut model, message)`
+changes the state without I/O, `view(&model, frame)` only draws. Returning a follow-up
+message from `update` is optional. The component pattern (every panel handles its own
+events, state and drawing) mixes what rsTOP keeps apart.

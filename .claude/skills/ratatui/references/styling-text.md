@@ -75,3 +75,49 @@ pub const MONOCHROME: Theme = Theme {
   terminal reads those as a full reset. A cell with a color **and** a modifier loses its
   bold or reversed look. With `NO_COLOR` set, use a theme without any color; then no color
   sequence is sent before the text and the modifiers survive.
+
+## Choosing the color depth
+Order: command line, config file, `NO_COLOR` (if not empty), detection. Detection is a
+guess: SSH passes on `TERM` but usually not `COLORTERM`, so a truecolor terminal looks
+like a 256-color one on a server. Always offer an option to override it.
+
+```rust
+use std::ffi::OsStr;
+
+use ratatui::crossterm::style::{available_color_count, force_color_output};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Depth {
+    None,
+    Ansi16,
+    Ansi256,
+    TrueColor,
+}
+
+/// `chosen` comes from the command line or the config file.
+pub fn depth(chosen: Option<Depth>, no_color: Option<&OsStr>) -> Depth {
+    if let Some(depth) = chosen {
+        // Otherwise crossterm still drops all colors when NO_COLOR is set.
+        force_color_output(depth != Depth::None);
+        return depth;
+    }
+    if no_color.is_some_and(|value| !value.is_empty()) {
+        return Depth::None;
+    }
+    match available_color_count() {
+        u16::MAX => Depth::TrueColor,
+        256 => Depth::Ansi256,
+        _ => Depth::Ansi16,
+    }
+}
+```
+
+- Pick the 16-color theme by hand. Automatic conversion can change the hue.
+- Crates that detect more: `supports-color` (level, `NO_COLOR`), `termprofile` (also
+  converts colors and can ask the terminal), `detect-terminal` (also names the terminal).
+- Test with every value of the option and with `NO_COLOR=1`.
+
+## Palettes
+`tailwind` has 22 palettes with `c50` to `c950`, `material` 16 with `c50` to `c900` plus
+the accents `a100` to `a700`, and `BROWN`, `GRAY`, `BLUE_GRAY` without accents. All are
+`const` and **only truecolor** (`Color::Rgb`), so they need a fallback like any RGB color.

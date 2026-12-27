@@ -34,3 +34,11 @@ pub fn whole_screen() -> Result<(), Box<dyn std::error::Error>> {
 
 Other helpers: `assert_buffer_lines`, `assert_cursor_position`, and `resize(w, h)` on
 `backend_mut()` to test size changes.
+
+## Snapshots and end-to-end tests
+- `insta::assert_snapshot!(terminal.backend())` stores the screen as text; review changes
+  with `cargo insta review`. Use a fixed size and fixed data (no clock, no real `/proc`).
+- `TestBackend` does not cover the event loop, keys, signals or the restore. Those need
+  the real binary in a pseudo-terminal. Wait for visible text there, never for a time.
+- `println!` and `dbg!` destroy the screen. Log to a file, or draw `{state:#?}` into a
+  panel that can be switched on.

@@ -72,3 +72,12 @@ pub fn current_api(frame: &mut Frame, state: &mut TableState) {
     frame.render_widget(gauge, area.rows().next_back().unwrap_or_default());
 }
 ```
+
+## Outdated pages on ratatui.rs
+Checked against the source of 0.30.2; the website still says otherwise:
+- "Widgets": `Widget for &T where T: WidgetRef`. It is the other way round since 0.30.
+- "Layout": left-over space goes to the last area. That is only `Flex::Legacy`; the
+  default is `Flex::Start`.
+- "Under the hood" uses `buf.get_mut`, "The Elm Architecture" uses `frame.set_cursor`.
+- The panic hook examples with `unwrap` and the `Tui` struct (tokio, unbounded channel,
+  `unwrap` in `Drop`) are not a model for rsTOP.
