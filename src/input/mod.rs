@@ -1,0 +1,153 @@
+//! Turns keys and mouse events into actions.
+
+use ratatui::crossterm::event::{
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
+
+use crate::app::{Action, Mode, Panel};
+use crate::ui::{Areas, Hit};
+
+const WHEEL: isize = 3;
+
+pub fn action(event: &Event, mode: Mode, areas: &Areas) -> Option<Action> {
+    match event {
+        Event::Key(key) if key.kind != KeyEventKind::Release => key_action(*key, mode),
+        Event::Mouse(mouse) => mouse_action(*mouse, mode, areas),
+        _ => None,
+    }
+}
+
+fn key_action(key: KeyEvent, mode: Mode) -> Option<Action> {
+    if key.modifiers.contains(KeyModifiers::CONTROL) {
+        return match key.code {
+            KeyCode::Char('c') => Some(Action::Quit),
+            KeyCode::Char('z') => Some(Action::Suspend),
+            KeyCode::Char('d') if mode == Mode::Normal => Some(Action::Page(1)),
+            KeyCode::Char('u') if mode == Mode::Normal => Some(Action::Page(-1)),
+            _ => None,
+        };
+    }
+    match mode {
+        Mode::Normal => normal(key.code),
+        Mode::Filter => match key.code {
+            KeyCode::Char(c) => Some(Action::Type(c)),
+            KeyCode::Backspace => Some(Action::Backspace),
+            KeyCode::Enter | KeyCode::Down => Some(Action::Accept),
+            KeyCode::Esc => Some(Action::Cancel),
+            KeyCode::Delete => Some(Action::ClearFilter),
+            _ => None,
+        },
+        Mode::Help | Mode::Signals => match key.code {
+            KeyCode::Up | KeyCode::Char('k') => Some(Action::Move(-1)),
+            KeyCode::Down | KeyCode::Char('j') => Some(Action::Move(1)),
+            KeyCode::Enter => Some(Action::Accept),
+            KeyCode::Esc | KeyCode::Char('q') => Some(Action::Cancel),
+            KeyCode::Char('?') => Some(Action::Help),
+            _ => None,
+        },
+        Mode::Confirm => match key.code {
+            KeyCode::Char('y') => Some(Action::Answer(true)),
+            KeyCode::Char('n') => Some(Action::Answer(false)),
+            KeyCode::Left | KeyCode::Right | KeyCode::Tab | KeyCode::Char('h' | 'l') => {
+                Some(Action::ToggleAnswer)
+            }
+            KeyCode::Enter => Some(Action::Accept),
+            KeyCode::Esc | KeyCode::Char('q') => Some(Action::Cancel),
+            _ => None,
+        },
+    }
+}
+
+fn normal(code: KeyCode) -> Option<Action> {
+    Some(match code {
+        KeyCode::Char('q') => Action::Quit,
+        KeyCode::Char('?') | KeyCode::F(1) => Action::Help,
+        KeyCode::Up | KeyCode::Char('k') => Action::Move(-1),
+        KeyCode::Down | KeyCode::Char('j') => Action::Move(1),
+        KeyCode::PageUp => Action::Page(-1),
+        KeyCode::PageDown => Action::Page(1),
+        KeyCode::Home | KeyCode::Char('g') => Action::First,
+        KeyCode::End | KeyCode::Char('G') => Action::Last,
+        KeyCode::Tab => Action::NextPanel,
+        KeyCode::Left | KeyCode::Char('h') => Action::Collapse,
+        KeyCode::Right | KeyCode::Char('l') => Action::Expand,
+        KeyCode::Char('s') => Action::SortStep(1),
+        KeyCode::Char('S') => Action::SortStep(-1),
+        KeyCode::Char('r') => Action::ReverseSort,
+        KeyCode::Char('e') => Action::ToggleTree,
+        KeyCode::Char('/' | 'f') => Action::EditFilter,
+        KeyCode::Delete => Action::ClearFilter,
+        KeyCode::Char('x') => Action::ChooseSignal,
+        KeyCode::Esc => Action::Cancel,
+        _ => return None,
+    })
+}
+
+fn mouse_action(mouse: MouseEvent, mode: Mode, areas: &Areas) -> Option<Action> {
+    let wheel = match mouse.kind {
+        MouseEventKind::ScrollUp => -1,
+        MouseEventKind::ScrollDown => 1,
+        MouseEventKind::Down(MouseButton::Left) => 0,
+        _ => return None,
+    };
+    if mode != Mode::Normal {
+        // A click must never answer a question by accident.
+        return (wheel != 0 && mode != Mode::Confirm).then_some(Action::Move(wheel));
+    }
+    let hit = areas.hit(mouse.column, mouse.row)?;
+    if wheel != 0 {
+        let panel = match hit {
+            Hit::Column(_) | Hit::Row(_) => Panel::Processes,
+            Hit::Panel(panel) => panel,
+        };
+        return Some(Action::Scroll(panel, wheel * WHEEL));
+    }
+    match hit {
+        Hit::Column(key) => Some(Action::Sort(key)),
+        Hit::Row(row) => Some(Action::SelectRow(row)),
+        Hit::Panel(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn press(code: KeyCode, mode: Mode) -> Option<Action> {
+        key_action(KeyEvent::new(code, KeyModifiers::NONE), mode)
+    }
+
+    #[test]
+    fn letters_are_text_while_filtering() {
+        assert_eq!(
+            press(KeyCode::Char('q'), Mode::Filter),
+            Some(Action::Type('q'))
+        );
+        assert_eq!(press(KeyCode::Char('q'), Mode::Normal), Some(Action::Quit));
+    }
+
+    #[test]
+    fn ctrl_c_always_quits() {
+        let key = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        for mode in [
+            Mode::Normal,
+            Mode::Filter,
+            Mode::Help,
+            Mode::Signals,
+            Mode::Confirm,
+        ] {
+            assert_eq!(key_action(key, mode), Some(Action::Quit));
+        }
+    }
+
+    #[test]
+    fn click_does_not_answer_a_question() {
+        let click = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 1,
+            row: 1,
+            modifiers: KeyModifiers::NONE,
+        };
+        assert_eq!(mouse_action(click, Mode::Confirm, &Areas::default()), None);
+    }
+}

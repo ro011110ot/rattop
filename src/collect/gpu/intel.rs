@@ -1,7 +1,7 @@
 //! Intel. With `cap_perfmon`, the performance counters of `i915` show all engines.
 //! Without it, only the processes of the current user can be added up through `fdinfo`.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::os::fd::FromRawFd;
@@ -194,8 +194,8 @@ fn open_event(kind: u32, config: u64, cpu: i32) -> io::Result<File> {
 struct Clients {
     proc: PathBuf,
     address: String,
-    /// Processes that have the card open.
-    users: Vec<String>,
+    /// One `fdinfo` file per client. Finding them is expensive, reading them is not.
+    files: HashMap<u64, PathBuf>,
     until_search: u32,
     last: HashMap<u64, Times>,
 }
@@ -205,7 +205,7 @@ impl Clients {
         Self {
             proc: proc.to_owned(),
             address: address.to_owned(),
-            users: Vec::new(),
+            files: HashMap::new(),
             until_search: 0,
             last: HashMap::new(),
         }
@@ -213,15 +213,21 @@ impl Clients {
 
     fn sample(&mut self, seconds: Option<f64>) -> Vec<Engine> {
         if self.until_search == 0 {
-            self.users = list(&self.proc);
-            self.users.retain(|name| name.parse::<u32>().is_ok());
+            self.search();
             self.until_search = SEARCH_EVERY;
         }
         self.until_search -= 1;
         let mut clients = HashMap::new();
-        let (proc, address) = (&self.proc, &self.address);
-        self.users
-            .retain(|pid| read_clients(&proc.join(pid), address, &mut clients));
+        for (id, file) in &self.files {
+            match self.read(file) {
+                Some((found, times)) if found == *id => {
+                    clients.insert(found, times);
+                }
+                // The same client may still be open in another process.
+                _ => self.until_search = 0,
+            }
+        }
+        self.files.retain(|id, _| clients.contains_key(id));
         let mut sums: BTreeMap<Arc<str>, u64> = BTreeMap::new();
         for (id, times) in &clients {
             for (engine, new) in times {
@@ -239,28 +245,33 @@ impl Clients {
             })
             .collect()
     }
-}
 
-/// Adds the GPU clients of one process. Returns whether it has the card open.
-fn read_clients(process: &Path, address: &str, clients: &mut HashMap<u64, Times>) -> bool {
-    let Ok(files) = fs::read_dir(process.join("fd")) else {
-        return false;
-    };
-    let mut seen = HashSet::new();
-    for file in files.flatten() {
-        let is_gpu = fs::read_link(file.path()).is_ok_and(|to| to.starts_with("/dev/dri"));
-        if !is_gpu {
-            continue;
-        }
-        let info = process.join("fdinfo").join(file.file_name());
-        let client = read_text(info).and_then(|text| parse_client(&text, address));
-        // The same client can be open several times, even in different processes.
-        if let Some((id, times)) = client {
-            seen.insert(id);
-            clients.insert(id, times);
+    fn read(&self, file: &Path) -> Option<(u64, Times)> {
+        parse_client(&read_text(file)?, &self.address)
+    }
+
+    /// Looks through the open files of all processes that we may read.
+    fn search(&mut self) {
+        self.files.clear();
+        let mut processes = list(&self.proc);
+        processes.retain(|name| name.parse::<u32>().is_ok());
+        for process in processes {
+            let process = self.proc.join(process);
+            let Ok(files) = fs::read_dir(process.join("fd")) else {
+                continue;
+            };
+            for file in files.flatten() {
+                if !fs::read_link(file.path()).is_ok_and(|to| to.starts_with("/dev/dri")) {
+                    continue;
+                }
+                let info = process.join("fdinfo").join(file.file_name());
+                // The same client can be open several times, even in different processes.
+                if let Some((id, _)) = self.read(&info) {
+                    self.files.entry(id).or_insert(info);
+                }
+            }
         }
     }
-    !seen.is_empty()
 }
 
 fn parse_client(text: &str, address: &str) -> Option<(u64, Times)> {
@@ -325,6 +336,7 @@ mod tests {
         }
         // A client that appears later must not add its whole past.
         client(&tree, 11, 5, &info(2, 900_000_000_000));
+        clients.until_search = 0;
         let engines = clients.sample(Some(2.0));
         assert_eq!(&*engines[1].name, "render");
         assert_eq!(engines[1].usage, Some(25.0));
@@ -332,6 +344,19 @@ mod tests {
             (&*engines[0].name, engines[0].usage),
             ("enhance", Some(0.0))
         );
+    }
+
+    #[test]
+    fn client_survives_in_another_process() {
+        let tree = Tree::new();
+        client(&tree, 10, 3, &info(1, 1_000_000_000));
+        client(&tree, 11, 3, &info(1, 1_000_000_000));
+        let mut clients = Clients::new(&tree.roots().proc, ADDRESS);
+        clients.sample(None);
+        tree.remove("proc/10");
+        clients.sample(Some(1.0));
+        assert_eq!(clients.until_search, 0, "a new search follows");
+        assert!(!clients.sample(Some(1.0)).is_empty());
     }
 
     #[test]

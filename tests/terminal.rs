@@ -1,0 +1,149 @@
+//! Runs the real program in a pseudo-terminal and checks that it cleans up.
+
+use std::fs::File;
+use std::io::{Read, Write};
+use std::os::fd::OwnedFd;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{Receiver, channel};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use rustix::process::{Pid, Signal, kill_process};
+use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+use rustix::termios::{LocalModes, Winsize, tcgetattr, tcsetwinsize};
+
+const ENTER: &str = "\u{1b}[?1049h";
+const LEAVE: &str = "\u{1b}[?1049l";
+const SHOW_CURSOR: &str = "\u{1b}[?25h";
+
+struct Session {
+    child: Child,
+    controller: File,
+    terminal: File,
+    output: Receiver<Vec<u8>>,
+    text: String,
+}
+
+impl Session {
+    fn start(size: (u16, u16)) -> Self {
+        let controller = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+        grantpt(&controller).unwrap();
+        unlockpt(&controller).unwrap();
+        let path = ptsname(&controller, Vec::new()).unwrap();
+        let path = path.to_str().unwrap();
+        let terminal = File::options().read(true).write(true).open(path).unwrap();
+        let size = Winsize {
+            ws_col: size.0,
+            ws_row: size.1,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        tcsetwinsize(&terminal, size).unwrap();
+        let end = || Stdio::from(OwnedFd::from(terminal.try_clone().unwrap()));
+        let state = std::env::temp_dir().join(format!("rstop-e2e-{}", std::process::id()));
+        let child = Command::new(env!("CARGO_BIN_EXE_rstop"))
+            .args(["--interval", "0.2", "--log-level", "off"])
+            .env("TERM", "xterm-256color")
+            .env("XDG_CONFIG_HOME", &state)
+            .env("XDG_STATE_HOME", &state)
+            .env_remove("NO_COLOR")
+            .stdin(end())
+            .stdout(end())
+            .stderr(end())
+            .spawn()
+            .unwrap();
+        let controller = File::from(controller);
+        let mut reader = controller.try_clone().unwrap();
+        let (sender, output) = channel();
+        thread::spawn(move || {
+            let mut buffer = [0; 65536];
+            while let Ok(count) = reader.read(&mut buffer) {
+                if sender.send(buffer[..count].to_vec()).is_err() {
+                    return;
+                }
+            }
+        });
+        Self {
+            child,
+            controller,
+            terminal,
+            output,
+            text: String::new(),
+        }
+    }
+
+    fn wait_for(&mut self, text: &str) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !self.text.contains(text) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let bytes = self.output.recv_timeout(left);
+            let bytes = bytes.unwrap_or_else(|_| panic!("no {text:?} in the output"));
+            self.text.push_str(&String::from_utf8_lossy(&bytes));
+        }
+    }
+
+    fn is_raw(&self) -> bool {
+        let modes = tcgetattr(&self.terminal).unwrap().local_modes;
+        !modes.contains(LocalModes::ICANON | LocalModes::ECHO)
+    }
+
+    fn running(size: (u16, u16)) -> Self {
+        let mut session = Self::start(size);
+        session.wait_for(ENTER);
+        session.wait_for("procs");
+        assert!(session.is_raw());
+        session
+    }
+
+    fn assert_clean_end(mut self, code: i32) {
+        self.wait_for(LEAVE);
+        let end = self.text.rfind(LEAVE).unwrap();
+        self.text.drain(..end);
+        self.wait_for(SHOW_CURSOR);
+        assert_eq!(self.child.wait().unwrap().code(), Some(code));
+        assert!(!self.is_raw(), "raw mode is still on");
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[test]
+fn q_ends_the_program() {
+    let mut session = Session::running((80, 24));
+    session.controller.write_all(b"q").unwrap();
+    session.assert_clean_end(0);
+}
+
+#[test]
+fn signals_restore_the_terminal() {
+    for (signal, code) in [(Signal::TERM, 143), (Signal::HUP, 129), (Signal::INT, 130)] {
+        let session = Session::running((120, 40));
+        let pid = Pid::from_child(&session.child);
+        kill_process(pid, signal).unwrap();
+        session.assert_clean_end(code);
+    }
+}
+
+#[test]
+fn tiny_terminal() {
+    let mut session = Session::start((12, 4));
+    session.wait_for("rsTOP");
+    session.controller.write_all(b"?q\x03").unwrap();
+    session.assert_clean_end(0);
+}
+
+#[test]
+fn wrong_arguments_leave_the_terminal_alone() {
+    let output = Command::new(env!("CARGO_BIN_EXE_rstop"))
+        .args(["--config", "/nonexistent.toml"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("/nonexistent.toml"));
+}

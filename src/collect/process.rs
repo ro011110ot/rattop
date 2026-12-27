@@ -1,10 +1,13 @@
 use std::collections::HashMap;
+use std::fs::{self, File};
 use std::io::Read;
-use std::path::PathBuf;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use procfs::process::{Process as Entry, all_processes_with_root};
+use procfs::FromRead;
+use procfs::process::Stat;
 
 use super::rate::{Now, RateClock, delta};
 use super::{Collector, Roots, Update, read_text};
@@ -13,10 +16,15 @@ use crate::model::{Process, ProcessId, Sample};
 /// Some programs have command lines of several megabytes.
 const MAX_COMMAND: u64 = 4096;
 
+/// Owner and command line can change, but rarely do. They are read again every so many
+/// rounds, for a part of the processes at a time.
+const REFRESH_ROUNDS: u32 = 16;
+
 struct Known {
     ticks: u64,
     name: Arc<str>,
     command: Arc<str>,
+    user: Arc<str>,
 }
 
 pub struct ProcessCollector {
@@ -24,6 +32,8 @@ pub struct ProcessCollector {
     users: Users,
     known: HashMap<ProcessId, Known>,
     clock: RateClock,
+    round: u32,
+    buffer: Vec<u8>,
     ticks_per_second: f64,
     page_size: u64,
 }
@@ -35,13 +45,15 @@ impl ProcessCollector {
             users: Users::new(roots),
             known: HashMap::new(),
             clock: RateClock::default(),
+            round: 0,
+            buffer: Vec::with_capacity(4096),
             ticks_per_second: rustix::param::clock_ticks_per_second() as f64,
             page_size: rustix::param::page_size() as u64,
         }
     }
 
     fn sample(&mut self, now: Now) -> Option<Vec<Process>> {
-        let entries = match all_processes_with_root(&self.proc) {
+        let entries = match fs::read_dir(&self.proc) {
             Ok(entries) => entries,
             Err(error) => {
                 tracing::warn!(%error, "cannot list processes");
@@ -49,12 +61,17 @@ impl ProcessCollector {
             }
         };
         let seconds = self.clock.tick(now);
+        self.round = self.round.wrapping_add(1);
         self.users.next_round();
         let mut known = HashMap::with_capacity(self.known.len());
         let mut processes = Vec::with_capacity(self.known.len());
-        // Processes that end while we read them are simply left out.
         for entry in entries.flatten() {
-            if let Some((process, state)) = self.read(&entry, seconds) {
+            let name = entry.file_name();
+            if !name.as_encoded_bytes().iter().all(u8::is_ascii_digit) {
+                continue;
+            }
+            // Processes that end while we read them are simply left out.
+            if let Some((process, state)) = self.read(&entry.path(), seconds) {
                 known.insert(process.id, state);
                 processes.push(process);
             }
@@ -63,9 +80,13 @@ impl ProcessCollector {
         Some(processes)
     }
 
-    fn read(&mut self, entry: &Entry, seconds: Option<f64>) -> Option<(Process, Known)> {
-        let stat = entry.stat().ok()?;
-        let user = self.users.name(entry.uid().ok()?);
+    fn read(&mut self, path: &Path, seconds: Option<f64>) -> Option<(Process, Known)> {
+        self.buffer.clear();
+        File::open(path.join("stat"))
+            .ok()?
+            .read_to_end(&mut self.buffer)
+            .ok()?;
+        let stat = Stat::from_read(self.buffer.as_slice()).ok()?;
         let id = ProcessId {
             pid: stat.pid,
             start_time: stat.starttime,
@@ -77,27 +98,28 @@ impl ProcessCollector {
             let used = delta(old.ticks, ticks)? as f64 / self.ticks_per_second;
             Some(used / seconds * 100.0)
         });
-        // After exec() the process has a new name and a new command line.
-        let (name, command) = match old {
-            Some(old) if *old.name == *name => (old.name, old.command),
-            _ => (name.as_str().into(), command_line(entry).into()),
+        let refresh = self.round.wrapping_add(stat.pid.unsigned_abs()) % REFRESH_ROUNDS == 0;
+        let known = match old {
+            // After exec() the process has a new name and a new command line.
+            Some(old) if *old.name == *name && !refresh => Known { ticks, ..old },
+            _ => Known {
+                ticks,
+                name: name.into(),
+                command: command_line(path).into(),
+                user: self.users.name(fs::metadata(path).ok()?.uid()),
+            },
         };
         let process = Process {
             id,
             parent: stat.ppid,
-            name: Arc::clone(&name),
-            command: Arc::clone(&command),
-            user,
+            name: Arc::clone(&known.name),
+            command: Arc::clone(&known.command),
+            user: Arc::clone(&known.user),
             state: stat.state,
             nice: stat.nice,
             cpu,
             cpu_time: ticks as f64 / self.ticks_per_second,
             memory: stat.rss * self.page_size,
-        };
-        let known = Known {
-            ticks,
-            name,
-            command,
         };
         Some((process, known))
     }
@@ -111,9 +133,9 @@ impl Collector for ProcessCollector {
 }
 
 /// Empty for kernel threads.
-fn command_line(entry: &Entry) -> String {
+fn command_line(process: &Path) -> String {
     let mut bytes = Vec::new();
-    if let Ok(file) = entry.open_relative("cmdline") {
+    if let Ok(file) = File::open(process.join("cmdline")) {
         let _ = file.take(MAX_COMMAND).read_to_end(&mut bytes);
     }
     clean(&String::from_utf8_lossy(&bytes))

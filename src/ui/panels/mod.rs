@@ -1,0 +1,60 @@
+pub mod cpu;
+pub mod disks;
+pub mod gpu;
+pub mod memory;
+pub mod network;
+pub mod processes;
+
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Widget;
+
+use super::View;
+use crate::model::Temperature;
+use crate::theme::Metric;
+
+/// 30 °C counts as 0 %, the critical temperature as 100 %.
+const COOL: f64 = 30.0;
+const DEFAULT_CRITICAL: f64 = 95.0;
+
+fn temperature(view: &View, value: Temperature) -> Span<'static> {
+    let config = view.app.config.critical_temperature;
+    let critical = config.or(value.critical).unwrap_or(DEFAULT_CRITICAL);
+    let percent = (value.celsius - COOL) / (critical - COOL) * 100.0;
+    let style = view.theme.percent(Metric::Temperature, percent);
+    Span::styled(format!("{:.0}°C", value.celsius), style)
+}
+
+/// Draws lines from the top and leaves out what does not fit. Returns the space below.
+fn lines(lines: Vec<Line<'_>>, area: Rect, buf: &mut Buffer) -> Rect {
+    let count = lines.len().min(usize::from(area.height));
+    for (row, line) in area.rows().zip(lines) {
+        line.render(row, buf);
+    }
+    let used = count as u16;
+    Rect {
+        y: area.y + used,
+        height: area.height - used,
+        ..area
+    }
+}
+
+/// The part of a list that is visible, and its position for the title.
+fn window(total: usize, height: usize, offset: usize) -> (usize, Option<String>) {
+    let offset = offset.min(total.saturating_sub(height));
+    let note = (total > height && height > 0)
+        .then(|| format!("{}-{}/{total}", offset + 1, offset + height));
+    (offset, note)
+}
+
+fn info(parts: Vec<Option<Span<'static>>>) -> Line<'static> {
+    let mut line = Line::default();
+    for part in parts.into_iter().flatten() {
+        if !line.spans.is_empty() {
+            line.push_span("  ");
+        }
+        line.push_span(part);
+    }
+    line
+}

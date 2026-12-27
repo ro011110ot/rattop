@@ -162,7 +162,7 @@ fn parse(text: &str, sys: &Path) -> Vec<Mount> {
     mounts
 }
 
-/// The kernel writes space, tab, newline and backslash as `\\040` and so on.
+/// The kernel writes space, tab, newline and backslash as `\040` and so on.
 fn unescape(text: &str) -> String {
     [
         ("\\040", " "),
