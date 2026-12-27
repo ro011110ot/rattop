@@ -275,6 +275,41 @@ pub struct Cpu {
     pub watts: Option<f64>,
     /// Seconds since boot.
     pub uptime: Option<f64>,
+    pub throttle: Option<Throttle>,
+    pub governor: Option<Governor>,
+}
+
+/// How often the CPU became slower because of heat, since boot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Throttle {
+    /// Sum of all cores.
+    pub core: u64,
+    pub package: u64,
+}
+
+impl Throttle {
+    /// Both sensors often react to the same heat, so the sum would be too high.
+    pub fn since(self, old: Self) -> u64 {
+        let core = self.core.saturating_sub(old.core);
+        core.max(self.package.saturating_sub(old.package))
+    }
+}
+
+/// How the kernel chooses the clock of the CPU.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Governor {
+    pub name: Arc<str>,
+    /// What the CPU should prefer when it chooses the clock on its own.
+    pub preference: Option<Arc<str>>,
+}
+
+impl Governor {
+    pub fn text(&self) -> String {
+        match &self.preference {
+            Some(preference) => format!("{}/{preference}", self.name),
+            None => self.name.to_string(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

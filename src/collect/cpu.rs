@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::throttle::ThrottleCollector;
 use super::{Roots, read_number, read_text};
 use crate::model::{Core, CoreLocation, Cpu, CpuShares};
 
@@ -15,6 +16,7 @@ pub struct CpuCollector {
     info: Info,
     /// Number of cores for which `info` was read.
     info_cores: usize,
+    throttle: ThrottleCollector,
 }
 
 impl CpuCollector {
@@ -25,6 +27,7 @@ impl CpuCollector {
             previous: HashMap::new(),
             info: Info::default(),
             info_cores: 0,
+            throttle: ThrottleCollector::new(roots),
         }
     }
 
@@ -58,6 +61,10 @@ impl CpuCollector {
             name: self.info.name.clone(),
             usage,
             shares,
+            throttle: self
+                .throttle
+                .events(result.iter().map(|core| (core.id, core.location))),
+            governor: self.throttle.governor(),
             mhz: average(result.iter().filter_map(|core| core.mhz)),
             cores: result,
             load: self.load(),

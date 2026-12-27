@@ -18,6 +18,7 @@ mod rate;
 mod sensors;
 #[cfg(test)]
 mod testing;
+mod throttle;
 
 use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};

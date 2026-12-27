@@ -38,6 +38,14 @@ fn cpu(step: usize) -> Cpu {
         load: Some([0.82, 0.64, 0.51]),
         watts: Some(6.4),
         uptime: Some(400_000.0),
+        throttle: Some(Throttle {
+            core: 12,
+            package: 20,
+        }),
+        governor: Some(Governor {
+            name: "powersave".into(),
+            preference: Some("balance_performance".into()),
+        }),
     }
 }
 
@@ -701,4 +709,25 @@ fn priority_dialog_and_question() {
     assert!(screen.contains("PID 4101?") && screen.contains("nice 0 -> 1"));
     assert!(!screen.contains("disk best"), "only what changes");
     render(&mut app, 3, 3, Depth::None, now);
+}
+
+#[test]
+fn throttling_shows_for_a_minute() {
+    let start = Instant::now();
+    let mut app = app(start);
+    let mut at = |second: u64, package| {
+        let now = start + Duration::from_secs(second);
+        let mut update = system(0, now);
+        if let Update::System { cpu, .. } = &mut update {
+            let mut hot = cpu.get().unwrap().clone();
+            hot.throttle = Some(Throttle { core: 12, package });
+            *cpu = Sample::new(now, Some(hot));
+        }
+        app.apply(update);
+        text(&mut app, 120, 40, now)
+    };
+    assert!(!at(1, 20).contains("THROTTLED"));
+    assert!(at(2, 23).contains("THROTTLED 3x/min"));
+    assert!(at(50, 23).contains("THROTTLED 3x/min"));
+    assert!(!at(90, 23).contains("THROTTLED"));
 }

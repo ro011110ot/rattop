@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
@@ -9,6 +11,8 @@ use crate::theme::Metric;
 use crate::ui::View;
 use crate::ui::format::{fit, percent};
 use crate::ui::widgets::{Point, frame, graph, meter};
+
+const MINUTE: Duration = Duration::from_secs(60);
 
 pub fn draw(view: &View, area: Rect, buf: &mut Buffer) {
     let snapshot = &view.app.snapshot;
@@ -30,15 +34,21 @@ pub fn draw(view: &View, area: Rect, buf: &mut Buffer) {
     let sensors = snapshot.sensors.get();
     let package = sensors.and_then(|sensors| sensors.package);
     let fans = sensors.and_then(|sensors| fans(&sensors.fans));
+    // Below the cores is a better place for it, if there is one.
+    let below = facts_below(cpu, &Grid::new(cpu.cores.len(), inner_size(area)), area);
+    let governor = cpu.governor.as_ref().filter(|_| below < 2);
+    let governor = governor.map(|governor| format!("governor {}", governor.text()));
     let parts = vec![
         view.age(&snapshot.cpu),
         view.alarm(Panel::Cpu),
         usage,
+        throttled(view, cpu),
         cpu.mhz.map(|mhz| clock(mhz).into()),
         package.map(|value| temperature(view, value)),
         stall(view, snapshot.pressure.get().map(|p| p.cpu), false),
         cpu.watts.map(|watts| format!("{watts:.1} W").into()),
         fans.map(Into::into),
+        governor.map(Into::into),
     ];
     let note = info_within(parts, usize::from(area.width).saturating_sub(14));
     let title = match cpu.name.as_deref().filter(|_| area.width >= 100) {
@@ -68,6 +78,39 @@ pub fn draw(view: &View, area: Rect, buf: &mut Buffer) {
         ..inner
     };
     cores(view, cpu, &grid, details, buf);
+}
+
+fn inner_size(area: Rect) -> Rect {
+    Rect {
+        width: area.width.saturating_sub(2),
+        height: area.height.saturating_sub(2),
+        ..area
+    }
+}
+
+/// Free lines below the cores.
+fn facts_below(cpu: &Cpu, grid: &Grid, area: Rect) -> u16 {
+    let used = cpu.cores.len() as u16 * grid.cell.size().1;
+    if grid.columns == 1 {
+        inner_size(area).height.saturating_sub(used)
+    } else {
+        0
+    }
+}
+
+/// How often the heat has slowed the CPU down during the last minute.
+fn throttled(view: &View, cpu: &Cpu) -> Option<Span<'static>> {
+    let now = cpu.throttle?;
+    let newest = view.app.snapshot.cpu.at()?;
+    let recent = view.app.past().map_while(|old| {
+        let age = newest.saturating_duration_since(old.cpu.at()?);
+        (age <= MINUTE).then_some(old.cpu.get()?.throttle?)
+    });
+    let count = recent.last().map(|old| now.since(old))?;
+    (count > 0).then(|| {
+        let text = format!("THROTTLED {count}x/min");
+        Span::styled(text, view.theme.warning)
+    })
 }
 
 /// `fan 2900 rpm`, or all turning fans of a desktop computer.
@@ -195,23 +238,38 @@ fn cores(view: &View, cpu: &Cpu, grid: &Grid, area: Rect, buf: &mut Buffer) {
     if hidden > 0 {
         Line::styled(format!("+{}", hidden + 1), view.theme.dim).render(cell(shown), buf);
     }
-    let used = cpu.cores.len() as u16 * height;
-    if grid.columns == 1
-        && used < area.height
-        && let Some(shares) = cpu.shares
-    {
-        let text = format!(
-            "user {:.0}% sys {:.0}% io {:.0}% steal {:.0}%",
-            shares.user, shares.system, shares.iowait, shares.steal
-        );
-        let row = Rect {
-            y: area.bottom() - 1,
-            height: 1,
+    if grid.columns == 1 {
+        let used = (cpu.cores.len() as u16).saturating_mul(height);
+        let free = area.height.saturating_sub(used);
+        let facts = facts(cpu);
+        // The first ones are the most important.
+        let count = facts.len().min(usize::from(free)) as u16;
+        let rows = Rect {
+            y: area.bottom() - count,
+            height: count,
             ..area
         };
-        let style = view.theme.dim;
-        Line::styled(fit(&text, usize::from(area.width)), style).render(row, buf);
+        for (row, text) in rows.rows().zip(facts) {
+            let text = fit(&text, usize::from(area.width));
+            Line::styled(text, view.theme.dim).render(row, buf);
+        }
     }
+}
+
+fn facts(cpu: &Cpu) -> Vec<String> {
+    let shares = cpu.shares.map(|shares| {
+        format!(
+            "user {:.0}% sys {:.0}% io {:.0}% steal {:.0}%",
+            shares.user, shares.system, shares.iowait, shares.steal
+        )
+    });
+    let governor = cpu.governor.as_ref();
+    let governor = governor.map(|governor| format!("gov {}", governor.text()));
+    let throttle = cpu.throttle.map(|throttle| {
+        let (core, package) = (throttle.core, throttle.package);
+        format!("throttled since boot: {package}, cores {core}")
+    });
+    [shares, governor, throttle].into_iter().flatten().collect()
 }
 
 fn core_line(view: &View, core: &Core, cell: Cell) -> Line<'static> {
