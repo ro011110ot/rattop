@@ -5,7 +5,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 
 use super::{info_within, window};
-use crate::app::SortKey;
+use crate::app::{GroupRow, Row, SortKey};
 use crate::model::{Panel, Process};
 use crate::theme::Metric;
 use crate::ui::format::{MISSING, bytes, duration, fit, optional, size};
@@ -137,10 +137,16 @@ pub fn draw(view: &View, areas: &Areas, buf: &mut Buffer) {
         return;
     };
     for (area, row) in rows.rows().zip(list.visible_rows()) {
-        let Some(process) = processes.get(row.index) else {
-            continue;
+        let line = match row {
+            Row::Process { index, prefix, .. } => {
+                let Some(process) = processes.get(*index) else {
+                    continue;
+                };
+                line(view, &columns, process, prefix)
+            }
+            Row::Group(row) => group(view, &columns, row),
         };
-        line(view, &columns, process, &row.prefix).render(area, buf);
+        line.render(area, buf);
         if list.is_selected(row) {
             buf.set_style(area, view.theme.selected);
         }
@@ -178,28 +184,10 @@ fn line(view: &View, columns: &[Column], process: &Process, prefix: &str) -> Lin
             SortKey::Pid => (process.id.pid.to_string(), theme.dim),
             SortKey::Name => (format!("{prefix}{}", process.name), Style::new()),
             SortKey::User => (process.user.to_string(), theme.dim),
-            SortKey::Cpu => {
-                let style = theme.percent(Metric::Cpu, process.cpu.unwrap_or(0.0));
-                (optional(process.cpu, |cpu| format!("{cpu:.1}")), style)
-            }
-            SortKey::Memory => {
-                let memory = view.app.snapshot.memory.get();
-                let share = memory.map_or(0.0, |memory| {
-                    process.memory as f64 / memory.total as f64 * 100.0
-                });
-                (size(process.memory), theme.percent(Metric::Memory, share))
-            }
-            SortKey::Io => match process.io {
-                Some(rate) => (bytes(rate), Style::new()),
-                None => (MISSING.to_owned(), theme.dim),
-            },
-            SortKey::Gpu => {
-                let style = theme.percent(Metric::Gpu, process.gpu.unwrap_or(0.0));
-                (
-                    process.gpu.map_or(String::new(), |gpu| format!("{gpu:.0}")),
-                    style,
-                )
-            }
+            SortKey::Cpu => cpu(view, process.cpu),
+            SortKey::Memory => memory(view, process.memory),
+            SortKey::Io => io(view, process.io),
+            SortKey::Gpu => gpu(view, process.gpu),
             SortKey::Nice => (process.nice.to_string(), theme.dim),
             SortKey::Time => (duration(process.cpu_time), Style::new()),
             SortKey::Command => (command(process), theme.dim),
@@ -208,6 +196,56 @@ fn line(view: &View, columns: &[Column], process: &Process, prefix: &str) -> Lin
         line.push_span(" ");
     }
     line
+}
+
+fn group(view: &View, columns: &[Column], row: &GroupRow) -> Line<'static> {
+    let theme = view.theme;
+    let mut line = Line::default();
+    for column in columns {
+        let (text, style) = match column.key {
+            SortKey::Pid => (format!("x{}", row.count), theme.dim),
+            SortKey::Name => {
+                let mark = if row.open { "[-]" } else { "[+]" };
+                (format!("{mark} {}", row.group.name), theme.title)
+            }
+            SortKey::User => (row.group.kind.label().to_owned(), theme.dim),
+            SortKey::Cpu => cpu(view, row.cpu),
+            SortKey::Memory => memory(view, row.memory),
+            SortKey::Io => io(view, row.io),
+            SortKey::Gpu => gpu(view, row.gpu),
+            SortKey::Nice => (String::new(), theme.dim),
+            SortKey::Time => (duration(row.cpu_time), Style::new()),
+            SortKey::Command => (format!("first: {}", row.first), theme.dim),
+        };
+        line.push_span(Span::styled(align(&text, column), style));
+        line.push_span(" ");
+    }
+    line
+}
+
+/// Percent of one core.
+fn cpu(view: &View, value: Option<f64>) -> (String, Style) {
+    let style = view.theme.percent(Metric::Cpu, value.unwrap_or(0.0));
+    (optional(value, |cpu| format!("{cpu:.1}")), style)
+}
+
+fn memory(view: &View, value: u64) -> (String, Style) {
+    let memory = view.app.snapshot.memory.get();
+    let share = memory.map_or(0.0, |memory| value as f64 / memory.total as f64 * 100.0);
+    (size(value), view.theme.percent(Metric::Memory, share))
+}
+
+fn io(view: &View, value: Option<f64>) -> (String, Style) {
+    match value {
+        Some(rate) => (bytes(rate), Style::new()),
+        None => (MISSING.to_owned(), view.theme.dim),
+    }
+}
+
+fn gpu(view: &View, value: Option<f64>) -> (String, Style) {
+    let style = view.theme.percent(Metric::Gpu, value.unwrap_or(0.0));
+    let text = value.map_or(String::new(), |gpu| format!("{gpu:.0}"));
+    (text, style)
 }
 
 /// Kernel threads have no command line; zombies have none any more.

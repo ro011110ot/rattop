@@ -5,7 +5,7 @@ use std::sync::Arc;
 use regex_lite::{Regex, RegexBuilder};
 use serde::Deserialize;
 
-use crate::model::{Process, ProcessId};
+use crate::model::{Group, Process, ProcessId};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -68,37 +68,109 @@ impl SortKey {
         )
     }
 
+    /// Like `compare` for the sums. PID and nice value make no sense here, so the number
+    /// of processes and the name are used.
+    fn compare_groups(self, a: &GroupRow, b: &GroupRow) -> Ordering {
+        match self {
+            Self::Cpu => compare_numbers(a.cpu, b.cpu),
+            Self::Memory => a.memory.cmp(&b.memory),
+            Self::Time => a.cpu_time.total_cmp(&b.cpu_time),
+            Self::Pid => a.count.cmp(&b.count),
+            Self::User => a.group.kind.label().cmp(b.group.kind.label()),
+            Self::Io => compare_numbers(a.io, b.io),
+            Self::Gpu => compare_numbers(a.gpu, b.gpu),
+            Self::Name | Self::Nice => a.group.name.cmp(&b.group.name),
+            Self::Command => a.first.cmp(&b.first),
+        }
+    }
+
     fn compare(self, a: &Process, b: &Process) -> Ordering {
-        // Missing values come after a real 0.
-        let number =
-            |a: Option<f64>, b: Option<f64>| a.unwrap_or(-1.0).total_cmp(&b.unwrap_or(-1.0));
         let text = |a: &str, b: &str| {
             let lower = |text: &str| text.to_lowercase();
             lower(a).cmp(&lower(b))
         };
         match self {
-            Self::Cpu => number(a.cpu, b.cpu),
+            Self::Cpu => compare_numbers(a.cpu, b.cpu),
             Self::Memory => a.memory.cmp(&b.memory),
             Self::Time => a.cpu_time.total_cmp(&b.cpu_time),
             Self::Pid => a.id.cmp(&b.id),
             Self::Name => text(&a.name, &b.name),
             Self::User => a.user.cmp(&b.user),
             Self::Nice => a.nice.cmp(&b.nice),
-            Self::Io => number(a.io, b.io),
-            Self::Gpu => number(a.gpu, b.gpu),
+            Self::Io => compare_numbers(a.io, b.io),
+            Self::Gpu => compare_numbers(a.gpu, b.gpu),
             Self::Command => text(&a.command, &b.command),
         }
     }
 }
 
-/// A visible line of the list.
+/// Missing values come after a real 0.
+fn compare_numbers(a: Option<f64>, b: Option<f64>) -> Ordering {
+    a.unwrap_or(-1.0).total_cmp(&b.unwrap_or(-1.0))
+}
+
+/// A line of the list.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Row {
-    /// Position in the process list of the snapshot.
-    pub index: usize,
-    pub id: ProcessId,
-    /// Lines of the tree, empty in the flat list.
-    pub prefix: String,
+pub enum Row {
+    Process {
+        /// Position in the process list of the snapshot.
+        index: usize,
+        id: ProcessId,
+        /// Lines of the tree, empty in the flat list.
+        prefix: String,
+    },
+    Group(GroupRow),
+}
+
+/// The sums of a group. Memory that processes share is counted several times.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GroupRow {
+    pub group: Arc<Group>,
+    pub open: bool,
+    pub count: usize,
+    pub cpu: Option<f64>,
+    pub cpu_time: f64,
+    pub memory: u64,
+    pub io: Option<f64>,
+    pub gpu: Option<f64>,
+    /// Name of the oldest process.
+    pub first: Arc<str>,
+}
+
+/// Finds a line again after the list has changed.
+#[derive(Clone, Debug, PartialEq)]
+enum RowKey {
+    Process(ProcessId),
+    Group(Arc<Group>),
+}
+
+impl Row {
+    fn key(&self) -> RowKey {
+        match self {
+            Self::Process { id, .. } => RowKey::Process(*id),
+            Self::Group(row) => RowKey::Group(Arc::clone(&row.group)),
+        }
+    }
+}
+
+impl GroupRow {
+    fn new(processes: &[Process], members: &[usize], open: bool) -> Option<Self> {
+        let all = || members.iter().map(|&index| &processes[index]);
+        let first = all().min_by_key(|process| process.id.start_time)?;
+        // Unknown only if it is unknown for every member.
+        let sum = |value: fn(&Process) -> Option<f64>| all().filter_map(value).reduce(|a, b| a + b);
+        Some(Self {
+            group: Arc::clone(&first.group),
+            open,
+            count: members.len(),
+            cpu: sum(|process| process.cpu),
+            cpu_time: all().map(|process| process.cpu_time).sum(),
+            memory: all().map(|process| process.memory).sum(),
+            io: sum(|process| process.io),
+            gpu: sum(|process| process.gpu),
+            first: Arc::clone(&first.name),
+        })
+    }
 }
 
 #[derive(Debug, Default)]
@@ -132,12 +204,14 @@ impl Filter {
                 process.name.to_lowercase().contains(text)
                     || process.command.to_lowercase().contains(text)
                     || process.user.to_lowercase().contains(text)
+                    || process.group.name.to_lowercase().contains(text)
                     || process.id.pid.to_string() == *text
             }
             Self::Regex(regex) => {
                 regex.is_match(&process.name)
                     || regex.is_match(&process.command)
                     || regex.is_match(&process.user)
+                    || regex.is_match(&process.group.name)
             }
         }
     }
@@ -157,12 +231,15 @@ pub struct ProcessView {
     pub sort: SortKey,
     pub reverse: bool,
     pub tree: bool,
+    /// Sums per service, app, container and so on. Wins over `tree`.
+    pub groups: bool,
     filter: Filter,
     filter_text: String,
     /// Text to return to if editing is cancelled.
     before_edit: Option<String>,
     collapsed: HashSet<ProcessId>,
-    selected: Option<ProcessId>,
+    open_groups: HashSet<Arc<Group>>,
+    selected: Option<RowKey>,
     followed: Option<Followed>,
     offset: usize,
     height: usize,
@@ -185,14 +262,29 @@ impl ProcessView {
     }
 
     pub fn is_selected(&self, row: &Row) -> bool {
-        self.selected == Some(row.id)
+        self.selected.as_ref() == Some(&row.key())
     }
 
     pub fn selected<'a>(&self, processes: &'a [Process]) -> Option<&'a Process> {
-        let row = self.rows.get(self.selected_row()?)?;
-        processes
-            .get(row.index)
-            .filter(|process| process.id == row.id)
+        let Row::Process { index, id, .. } = self.rows.get(self.selected_row()?)? else {
+            return None;
+        };
+        processes.get(*index).filter(|process| process.id == *id)
+    }
+
+    /// Opens or closes the selected group. False if none is selected.
+    pub fn toggle_group(&mut self) -> bool {
+        let Some(RowKey::Group(group)) = &self.selected else {
+            return false;
+        };
+        if !self.open_groups.remove(group) {
+            self.open_groups.insert(Arc::clone(group));
+        }
+        true
+    }
+
+    pub fn group_is_selected(&self) -> bool {
+        matches!(self.selected, Some(RowKey::Group(_)))
     }
 
     pub fn followed(&self) -> Option<&Followed> {
@@ -204,7 +296,7 @@ impl ProcessView {
         if self.followed.take().is_some_and(|old| old.id == id) {
             return;
         }
-        self.selected = Some(id);
+        self.selected = Some(RowKey::Process(id));
         self.followed = Some(Followed {
             id,
             name: Arc::clone(name),
@@ -214,8 +306,8 @@ impl ProcessView {
     }
 
     fn selected_row(&self) -> Option<usize> {
-        let selected = self.selected?;
-        self.rows.iter().position(|row| row.id == selected)
+        let selected = self.selected.as_ref()?;
+        self.rows.iter().position(|row| row.key() == *selected)
     }
 
     /// Number of rows that fit. Known only when the layout is.
@@ -241,14 +333,14 @@ impl ProcessView {
             None if by == isize::MAX => last,
             None => self.offset.min(last),
         };
-        self.selected = Some(self.rows[row].id);
+        self.selected = Some(self.rows[row].key());
         self.followed = None;
         self.show_selection();
     }
 
     pub fn select_row(&mut self, row: usize) {
         if let Some(row) = self.visible_rows().get(row) {
-            self.selected = Some(row.id);
+            self.selected = Some(row.key());
             self.followed = None;
         }
     }
@@ -295,12 +387,21 @@ impl ProcessView {
     }
 
     pub fn set_collapsed(&mut self, collapsed: bool) {
-        if let (true, Some(id)) = (self.tree, self.selected) {
-            if collapsed {
-                self.collapsed.insert(id);
-            } else {
-                self.collapsed.remove(&id);
+        match &self.selected {
+            Some(RowKey::Group(group)) if collapsed => {
+                self.open_groups.remove(group);
             }
+            Some(RowKey::Group(group)) => {
+                self.open_groups.insert(Arc::clone(group));
+            }
+            Some(RowKey::Process(id)) if self.tree && !self.groups => {
+                if collapsed {
+                    self.collapsed.insert(*id);
+                } else {
+                    self.collapsed.remove(id);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -364,13 +465,15 @@ impl ProcessView {
             let result = if descending { result.reverse() } else { result };
             result.then_with(|| a.id.cmp(&b.id))
         });
-        self.rows = if self.tree {
+        self.rows = if self.groups {
+            self.group_rows(processes, &order)
+        } else if self.tree {
             self.tree_rows(processes, &order)
         } else {
             let matching = order
                 .iter()
                 .filter(|&&i| self.filter.matches(&processes[i]));
-            let row = |&index: &usize| Row {
+            let row = |&index: &usize| Row::Process {
                 index,
                 id: processes[index].id,
                 prefix: String::new(),
@@ -380,12 +483,53 @@ impl ProcessView {
         if !processes.is_empty() {
             let alive: HashSet<ProcessId> = processes.iter().map(|p| p.id).collect();
             self.collapsed.retain(|id| alive.contains(id));
-            self.selected = self.selected.filter(|id| alive.contains(id));
+            // A group without processes disappears, but can come back.
+            self.selected.take_if(|key| match key {
+                RowKey::Process(id) => !alive.contains(id),
+                RowKey::Group(_) => false,
+            });
             if let Some(followed) = &mut self.followed {
                 followed.ended = !alive.contains(&followed.id);
             }
         }
         self.show_selection();
+    }
+
+    fn group_rows(&self, processes: &[Process], order: &[usize]) -> Vec<Row> {
+        let mut members: HashMap<&Arc<Group>, Vec<usize>> = HashMap::new();
+        for &index in order {
+            let process = &processes[index];
+            if self.filter.matches(process) {
+                members.entry(&process.group).or_default().push(index);
+            }
+        }
+        let mut groups: Vec<(GroupRow, Vec<usize>)> = members
+            .into_iter()
+            .filter_map(|(group, members)| {
+                let open = self.open_groups.contains(group);
+                Some((GroupRow::new(processes, &members, open)?, members))
+            })
+            .collect();
+        let descending = self.is_descending();
+        groups.sort_by(|(a, _), (b, _)| {
+            let result = self.sort.compare_groups(a, b);
+            let result = if descending { result.reverse() } else { result };
+            result
+                .then_with(|| a.group.name.cmp(&b.group.name))
+                .then_with(|| a.group.kind.label().cmp(b.group.kind.label()))
+        });
+        let mut rows = Vec::new();
+        for (row, members) in groups {
+            let open = row.open;
+            rows.push(Row::Group(row));
+            let members = members.into_iter().filter(|_| open);
+            rows.extend(members.map(|index| Row::Process {
+                index,
+                id: processes[index].id,
+                prefix: "    ".into(),
+            }));
+        }
+        rows
     }
 
     fn tree_rows(&self, processes: &[Process], order: &[usize]) -> Vec<Row> {
@@ -428,7 +572,7 @@ impl ProcessView {
             let below = children.get(&index).map_or(&[][..], Vec::as_slice);
             let collapsed = self.collapsed.contains(&id) && !below.is_empty();
             let mark = if collapsed { "[+] " } else { "" };
-            rows.push(Row {
+            rows.push(Row::Process {
                 index,
                 id,
                 prefix: format!("{own}{mark}"),
@@ -464,6 +608,10 @@ pub mod tests {
             parent,
             name: name.into(),
             command: format!("/usr/bin/{name} --run").into(),
+            group: Arc::new(Group {
+                kind: crate::model::GroupKind::Service,
+                name: name.into(),
+            }),
             user: "user".into(),
             state: 'S',
             nice: 0,
@@ -494,7 +642,51 @@ pub mod tests {
     }
 
     fn pids(view: &ProcessView) -> Vec<i32> {
-        view.rows().iter().map(|row| row.id.pid).collect()
+        view.rows().iter().map(pid).collect()
+    }
+
+    fn pid(row: &Row) -> i32 {
+        match row {
+            Row::Process { id, .. } => id.pid,
+            Row::Group(_) => 0,
+        }
+    }
+
+    fn prefix(row: &Row) -> &str {
+        match row {
+            Row::Process { prefix, .. } => prefix,
+            Row::Group(row) => &row.group.name,
+        }
+    }
+
+    #[test]
+    fn groups_have_sums_and_open() {
+        let mut processes = vec![
+            process(1, 0, "init", 1.0),
+            process(20, 1, "web", 4.0),
+            process(21, 20, "web", 5.0),
+        ];
+        processes[1].io = Some(10.0);
+        let mut view = ProcessView {
+            groups: true,
+            ..ProcessView::default()
+        };
+        view.set_height(10);
+        view.rebuild(&processes);
+        let Row::Group(web) = &view.rows()[0] else {
+            panic!("no group");
+        };
+        assert_eq!((&*web.group.name, web.count), ("web", 2));
+        assert_eq!((web.cpu, web.io, web.gpu), (Some(9.0), Some(10.0), None));
+        view.move_by(1);
+        view.set_collapsed(false);
+        view.rebuild(&processes);
+        let pids: Vec<_> = view.rows().iter().map(pid).collect();
+        assert_eq!(pids, [0, 21, 20, 0]);
+        // The selection stays with the group, wherever it moves.
+        processes[0].cpu = Some(99.0);
+        view.rebuild(&processes);
+        assert!(view.group_is_selected() && view.is_selected(&view.rows()[1]));
     }
 
     #[test]
@@ -577,7 +769,7 @@ pub mod tests {
         view.tree = true;
         view.rebuild(&sample());
         let lines = |view: &ProcessView| -> Vec<String> {
-            let row = |row: &Row| format!("{}{}", row.prefix, row.id.pid);
+            let row = |row: &Row| format!("{}{}", prefix(row), pid(row));
             view.rows().iter().map(row).collect()
         };
         assert_eq!(

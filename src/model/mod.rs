@@ -406,6 +406,45 @@ pub struct ProcessId {
     pub start_time: u64,
 }
 
+/// What a process belongs to, according to its cgroup.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Group {
+    pub kind: GroupKind,
+    pub name: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GroupKind {
+    Vm,
+    Lxc,
+    Docker,
+    Podman,
+    /// Another container runtime.
+    Container,
+    Service,
+    App,
+    Session,
+    Kernel,
+    Other,
+}
+
+impl GroupKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Vm => "vm",
+            Self::Lxc => "lxc",
+            Self::Docker => "docker",
+            Self::Podman => "podman",
+            Self::Container => "container",
+            Self::Service => "service",
+            Self::App => "app",
+            Self::Session => "session",
+            Self::Kernel => "kernel",
+            Self::Other => "other",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Process {
     pub id: ProcessId,
@@ -413,6 +452,7 @@ pub struct Process {
     pub name: Arc<str>,
     pub command: Arc<str>,
     pub user: Arc<str>,
+    pub group: Arc<Group>,
     pub state: char,
     pub nice: i64,
     /// Percent of one core.

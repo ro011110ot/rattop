@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use super::process::{clean, read_id};
 use super::rate::{Now, RateClock, per_second};
-use super::{Pace, list, read_text};
+use super::{Pace, cgroup, list, read_text};
 use crate::model::{ProcessDetails, ProcessId};
 
 /// Enough for almost everything; the kernel allows megabytes.
@@ -122,7 +122,8 @@ impl DetailsReader {
             executable: fs::read_link(path.join("exe"))
                 .ok()
                 .map(|path| clean(&path.to_string_lossy())),
-            cgroup: read_text(path.join("cgroup")).and_then(|text| cgroup(&text)),
+            cgroup: read_text(path.join("cgroup"))
+                .and_then(|text| Some(clean(cgroup::path(&text)?))),
         };
         self.last = read.zip(written).map(|(read, written)| (id, read, written));
         details
@@ -141,16 +142,6 @@ fn command(path: &Path) -> String {
         let _ = file.take(MAX_COMMAND).read_to_end(&mut bytes);
     }
     clean(&String::from_utf8_lossy(&bytes))
-}
-
-/// The path in the unified hierarchy, or else the first one that says anything.
-fn cgroup(text: &str) -> Option<String> {
-    let unified = text.lines().find_map(|line| line.strip_prefix("0::"));
-    let first = || {
-        let mut paths = text.lines().filter_map(|line| line.splitn(3, ':').nth(2));
-        paths.find(|path| *path != "/")
-    };
-    unified.or_else(first).map(clean)
 }
 
 #[cfg(test)]
@@ -225,14 +216,5 @@ mod tests {
         watched.set(Some(ProcessId { pid, start_time: 0 }));
         while receiver.recv_timeout(Duration::from_millis(200)).is_ok() {}
         assert!(receiver.try_recv().is_err());
-    }
-
-    #[test]
-    fn old_cgroup_hierarchies() {
-        assert_eq!(
-            cgroup("3:cpu:/\n2:pids:/lxc/101\n").as_deref(),
-            Some("/lxc/101")
-        );
-        assert_eq!(cgroup(""), None);
     }
 }

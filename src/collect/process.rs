@@ -11,8 +11,8 @@ use procfs::process::Stat;
 
 use super::cpu::uptime;
 use super::rate::{Now, RateClock, delta, per_second};
-use super::{Collector, Roots, Update, read_text};
-use crate::model::{Process, ProcessId, Sample};
+use super::{Collector, Roots, Update, cgroup, read_text};
+use crate::model::{Group, GroupKind, Process, ProcessId, Sample};
 
 /// Some programs have command lines of several megabytes.
 const MAX_COMMAND: u64 = 4096;
@@ -28,6 +28,7 @@ struct Known {
     name: Arc<str>,
     command: Arc<str>,
     user: Arc<str>,
+    group: Arc<Group>,
 }
 
 pub struct ProcessCollector {
@@ -124,6 +125,7 @@ impl ProcessCollector {
                 name: name.into(),
                 command: command_line(path).into(),
                 user: self.users.name(fs::metadata(path).ok()?.uid()),
+                group: group(path, stat.pid, stat.ppid).into(),
             },
         };
         let process = Process {
@@ -132,6 +134,7 @@ impl ProcessCollector {
             name: Arc::clone(&known.name),
             command: Arc::clone(&known.command),
             user: Arc::clone(&known.user),
+            group: Arc::clone(&known.group),
             state: stat.state,
             nice: stat.nice,
             cpu,
@@ -165,6 +168,18 @@ impl Collector for ProcessCollector {
         let processes = self.sample(now);
         Some(Update::Processes(Sample::new(Instant::now(), processes)))
     }
+}
+
+fn group(path: &Path, pid: i32, parent: i32) -> Group {
+    // kthreadd and its children have no cgroup of their own.
+    if pid == 2 || parent == 2 {
+        return Group {
+            kind: GroupKind::Kernel,
+            name: "kernel".into(),
+        };
+    }
+    let text = read_text(path.join("cgroup")).unwrap_or_default();
+    cgroup::group(cgroup::path(&text).unwrap_or_default())
 }
 
 /// PID and start time of the process in `/proc/<pid>`.

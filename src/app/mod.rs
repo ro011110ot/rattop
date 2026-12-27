@@ -15,7 +15,7 @@ use options::{step, step_interval};
 
 pub use details::Details;
 pub use options::Setting;
-pub use processes::{ProcessView, SortKey};
+pub use processes::{GroupRow, ProcessView, Row, SortKey};
 pub use signals::{SIGNALS, Signal};
 
 /// Enough for a graph of 400 columns with two samples each.
@@ -39,6 +39,7 @@ pub enum Action {
     SortStep(isize),
     ReverseSort,
     ToggleTree,
+    ToggleGroups,
     Collapse,
     Expand,
     EditFilter,
@@ -184,6 +185,7 @@ impl App {
     pub fn settings(&self) -> Settings {
         Settings {
             tree: self.processes.tree,
+            groups: self.processes.groups,
             sort: self.processes.sort,
             ..self.settings.clone()
         }
@@ -195,6 +197,7 @@ impl App {
 
     fn use_settings(&mut self, new: Settings) {
         self.processes.tree = new.tree;
+        self.processes.groups = new.groups;
         if self.processes.sort != new.sort {
             self.processes.sort = new.sort;
             self.processes.reverse = false;
@@ -410,7 +413,12 @@ impl App {
             Action::Sort(key) => self.processes.sort_by(key),
             Action::SortStep(by) => self.processes.sort_step(by),
             Action::ReverseSort => self.processes.reverse = !self.processes.reverse,
-            Action::ToggleTree => self.processes.tree = !self.processes.tree,
+            Action::ToggleTree => {
+                self.processes.tree = !self.processes.tree || self.processes.groups;
+                self.processes.groups = false;
+            }
+            Action::ToggleGroups => self.processes.groups = !self.processes.groups,
+            Action::Details if self.processes.toggle_group() => {}
             Action::Collapse => self.processes.set_collapsed(true),
             Action::Expand => self.processes.set_collapsed(false),
             Action::EditFilter if self.shows(Panel::Processes) => self.processes.edit_filter(),
@@ -480,7 +488,12 @@ impl App {
         }
         let processes = self.snapshot.processes.get().map_or(&[][..], Vec::as_slice);
         let Some(process) = self.processes.selected(processes).cloned() else {
-            self.show_message("Select a process first".into(), false, now);
+            let text = if self.processes.group_is_selected() {
+                "Select a process, not a group"
+            } else {
+                "Select a process first"
+            };
+            self.show_message(text.into(), false, now);
             return None;
         };
         let target = Target {
@@ -765,6 +778,18 @@ mod tests {
         app.saved(settings);
         assert_eq!(run(&mut app, &[Action::Save]), None);
         assert_eq!(app.mode(), Mode::Options);
+    }
+
+    #[test]
+    fn a_group_opens_but_gets_no_signal() {
+        let mut app = app();
+        run(&mut app, &[Action::ToggleGroups, Action::Move(1)]);
+        run(&mut app, &[Action::ChooseSignal]);
+        assert_eq!(app.mode(), Mode::Normal);
+        run(&mut app, &[Action::Details]);
+        assert_eq!((app.mode(), app.processes.rows().len()), (Mode::Normal, 3));
+        run(&mut app, &[Action::Move(1), Action::Details]);
+        assert_eq!(app.watched().unwrap().pid, 7);
     }
 
     #[test]

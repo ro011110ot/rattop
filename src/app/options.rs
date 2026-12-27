@@ -17,11 +17,12 @@ pub enum Setting {
     Symbols,
     Preset,
     Tree,
+    Groups,
     Sort,
 }
 
 impl Setting {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Interval,
         Self::Theme,
         Self::ThemeBackground,
@@ -29,6 +30,7 @@ impl Setting {
         Self::Symbols,
         Self::Preset,
         Self::Tree,
+        Self::Groups,
         Self::Sort,
     ];
 
@@ -42,6 +44,7 @@ impl Setting {
             Self::Symbols => "symbols",
             Self::Preset => "preset",
             Self::Tree => "tree",
+            Self::Groups => "groups",
             Self::Sort => "sort",
         }
     }
@@ -55,6 +58,7 @@ impl Setting {
             Self::Symbols => "characters for graphs",
             Self::Preset => "panels at the start",
             Self::Tree => "process tree",
+            Self::Groups => "processes by service, app and container",
             Self::Sort => "column that sorts the processes",
         }
     }
@@ -69,6 +73,7 @@ impl Setting {
             Self::Symbols => settings.symbols.name().into(),
             Self::Preset => settings.preset.clone(),
             Self::Tree => on_off(settings.tree),
+            Self::Groups => on_off(settings.groups),
             Self::Sort => settings.sort.name().into(),
         }
     }
@@ -82,6 +87,7 @@ impl Setting {
             Self::Symbols => settings.symbols = step(&SymbolChoice::ALL, &settings.symbols, by),
             Self::Preset => settings.preset = step(presets, &settings.preset, by),
             Self::Tree => settings.tree = !settings.tree,
+            Self::Groups => settings.groups = !settings.groups,
             Self::Sort => settings.sort = step(&SortKey::ALL, &settings.sort, by),
         }
     }

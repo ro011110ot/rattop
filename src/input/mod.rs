@@ -96,6 +96,7 @@ fn normal(code: KeyCode) -> Option<Action> {
         KeyCode::Char('S') => Action::SortStep(-1),
         KeyCode::Char('r') => Action::ReverseSort,
         KeyCode::Char('e') => Action::ToggleTree,
+        KeyCode::Char('c') => Action::ToggleGroups,
         KeyCode::Char('/' | 'f') => Action::EditFilter,
         KeyCode::Delete => Action::ClearFilter,
         KeyCode::Char('x') => Action::ChooseSignal,

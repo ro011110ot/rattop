@@ -13,20 +13,21 @@ use crate::theme::Metric;
 const DETAILS_WIDTH: u16 = 100;
 const DETAILS_GRAPH: u16 = 4;
 
-const HELP: [(&str, &str); 40] = [
+const HELP: [(&str, &str); 42] = [
     ("Up Down  j k", "select a process"),
     ("PgUp PgDn  Ctrl-U Ctrl-D", "one page"),
     ("Home End  g G", "first, last"),
     ("Tab", "next panel to scroll"),
     ("Esc", "drop the selection"),
     ("", ""),
-    ("Enter", "details of the process"),
+    ("Enter", "details of the process, or open a group"),
     ("F", "follow the process in the list"),
     ("x", "send a signal, asks first"),
     ("s  S", "next, previous sort column"),
     ("r", "reverse the order"),
     ("e", "tree"),
-    ("Left Right  h l", "close, open a branch"),
+    ("c", "groups: service, app, container, VM"),
+    ("Left Right  h l", "close, open a branch or group"),
     ("/  f", "filter: name, command, user, PID"),
     ("", "  !text is a regular expression"),
     ("Delete", "clear the filter"),
@@ -51,6 +52,7 @@ const HELP: [(&str, &str); 40] = [
     ("GPU", "without cap_perfmon only your own"),
     ("", "  processes (setcap cap_perfmon+ep)"),
     ("DISK/s", "n/a: belongs to another user"),
+    ("Groups", "shared memory counts several times"),
     ("GPU%", "empty: no known use of the GPU"),
     ("Watts", "CPU packages; needs cap_perfmon"),
     ("Battery", "+ charging, - discharging"),
@@ -157,6 +159,10 @@ fn facts(view: &View, open: &Details, width: usize) -> [Line<'static>; FACTS] {
             ("parent", process.parent.to_string()),
             ("user", process.user.to_string()),
             ("nice", process.nice.to_string()),
+            (
+                "in",
+                format!("{} {}", process.group.kind.label(), process.group.name),
+            ),
             ("state", state.into()),
         ]),
         Line::from(vec![

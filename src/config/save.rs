@@ -69,6 +69,7 @@ fn value(settings: &Settings, key: &str) -> Option<Value> {
         "symbols" => settings.symbols.name().into(),
         "preset" => settings.preset.as_str().into(),
         "tree" => settings.tree.into(),
+        "groups" => settings.groups.into(),
         "sort" => settings.sort.name().into(),
         _ => return None,
     })
@@ -111,6 +112,7 @@ mod tests {
             "symbols",
             "preset",
             "tree",
+            "groups",
             "sort",
         ];
         let text = edit(TEMPLATE, &settings(), &keys).unwrap();

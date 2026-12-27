@@ -48,6 +48,7 @@ pub struct Settings {
     pub symbols: SymbolChoice,
     pub preset: String,
     pub tree: bool,
+    pub groups: bool,
     pub sort: SortKey,
 }
 
@@ -81,6 +82,7 @@ impl Default for Settings {
             symbols: SymbolChoice::Auto,
             preset: "all".into(),
             tree: false,
+            groups: false,
             sort: SortKey::Cpu,
         }
     }

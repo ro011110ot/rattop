@@ -189,6 +189,7 @@ fn footer(view: &View, area: Rect, buf: &mut Buffer) {
         ("x", "signal"),
         ("Tab", "panel"),
         ("q", "quit"),
+        ("c", "groups"),
         ("Enter", "details"),
         ("Space", "pause"),
         ("o", "options"),

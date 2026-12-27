@@ -172,6 +172,11 @@ fn processes() -> Vec<Process> {
                 name: name.into(),
                 command: command.into(),
                 user: user.into(),
+                group: std::sync::Arc::new(match (pid, user) {
+                    (2, _) => group(GroupKind::Kernel, "kernel"),
+                    (_, "alice") => group(GroupKind::App, "firefox"),
+                    _ => group(GroupKind::Service, name),
+                }),
                 state: 'S',
                 nice: 0,
                 cpu: Some(cpu),
@@ -183,6 +188,13 @@ fn processes() -> Vec<Process> {
             }
         };
     list.into_iter().map(process).collect()
+}
+
+fn group(kind: GroupKind, name: &str) -> Group {
+    Group {
+        kind,
+        name: name.into(),
+    }
 }
 
 fn gpu() -> Gpu {
@@ -333,6 +345,16 @@ fn tree_and_filter() {
         app.update(Action::Type(c), now);
     }
     insta::assert_snapshot!(text(&mut app, 80, 24, now));
+}
+
+#[test]
+fn groups() {
+    let now = Instant::now();
+    let mut app = app(now);
+    for action in [Action::ToggleGroups, Action::Move(1), Action::Expand] {
+        app.update(action, now);
+    }
+    insta::assert_snapshot!(text(&mut app, 150, 40, now));
 }
 
 #[test]

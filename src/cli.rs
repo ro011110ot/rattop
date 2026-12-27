@@ -20,6 +20,10 @@ pub struct Args {
     #[arg(short, long)]
     pub tree: bool,
 
+    /// Start with sums per service, app, container and virtual machine
+    #[arg(short, long, conflicts_with = "tree")]
+    pub groups: bool,
+
     /// Number of colors; over SSH, detection often finds too few
     #[arg(long, value_enum)]
     pub color: Option<ColorChoice>,
@@ -61,7 +65,10 @@ impl Args {
         settings.symbols = self.symbols.unwrap_or(settings.symbols);
         settings.theme = self.theme.clone().unwrap_or(settings.theme);
         settings.preset = self.preset.clone().unwrap_or(settings.preset);
-        settings.tree |= self.tree;
+        // One of them on the command line replaces the view from the file.
+        if self.tree || self.groups {
+            (settings.tree, settings.groups) = (self.tree, self.groups);
+        }
         settings
     }
 }

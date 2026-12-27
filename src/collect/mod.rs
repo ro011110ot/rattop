@@ -1,6 +1,7 @@
 //! Reads the system. Every collector runs in its own thread and sends finished samples.
 
 mod battery;
+mod cgroup;
 mod cpu;
 mod details;
 mod disk;
