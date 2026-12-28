@@ -21,7 +21,7 @@ src/
 │   ├── pace.rs      # the interval, which can change while collectors wait
 │   ├── rate.rs      # the only place that turns counters into rates
 │   ├── perf.rs      # performance events, for i915 and RAPL
-│   ├── cpu.rs  memory.rs  disk.rs  mounts.rs  network.rs  process.rs  details.rs
+│   ├── cpu.rs  memory.rs  disk.rs  mounts.rs  network.rs  tcp.rs  process.rs  details.rs
 │   ├── power.rs  sensors.rs  battery.rs  pressure.rs  throttle.rs
 │   ├── cgroup.rs    # path -> service, app, container, VM
 │   └── gpu/         # GpuBackend trait; intel.rs, amd.rs, nvidia.rs (feature),
@@ -44,7 +44,7 @@ save the config) instead of doing I/O. `main` hands effects to a small executor.
 | UI (main) | Receive messages, `update`, draw | on demand |
 | Input | `crossterm::event::read` | blocks |
 | Signals | SIGTERM, SIGHUP, SIGINT through `signal-hook` | blocks |
-| System | CPU, memory, disk counters, network, PSI, RAPL | set interval |
+| System | CPU, memory, disk counters, network, TCP, PSI, RAPL | set interval |
 | Processes | `/proc/<pid>`: `stat`, `io`, `cgroup` | set interval |
 | Sensors | hwmon, battery; can be slow on some hardware | set interval, at least 1 s |
 | GPU | Active backend, `fdinfo` of all readable processes | set interval |
@@ -74,6 +74,7 @@ struct Snapshot {
     memory: Sample<Memory>,
     disks: Sample<Disks>,             // device -> partitions -> mounts
     network: Sample<Network>,
+    tcp: Sample<Tcp>,
     sensors: Sample<Sensors>,
     battery: Sample<Battery>,
     gpus: Sample<Gpus>,
@@ -109,6 +110,13 @@ struct ProcessId { pid: u32, start_time: u64 }
 - `CLOCK_BOOTTIME` against `CLOCK_MONOTONIC` shows whether the system was suspended. Then
   the first sample only sets a new base, and the graph shows a gap.
 - A late sample on a busy system stays valid, because it is divided by the real time.
+
+## TCP
+
+`resent` is `RetransSegs / (OutSegs + RetransSegs)` over the last 10 s, because `OutSegs`
+does not contain segments that are sent again. With fewer than 100 segments there is no
+value: one lost segment out of ten would look like a broken connection. It covers all
+connections of the network namespace, not one interface.
 
 ## Settings
 

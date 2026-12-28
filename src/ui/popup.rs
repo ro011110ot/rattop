@@ -16,7 +16,7 @@ const DETAILS_GRAPH: u16 = 4;
 
 /// Keys, then the meaning of some words. Empty lines separate groups; a line without a key
 /// continues the one above. The manual page has the same content.
-pub const HELP: [(&str, &str); 52] = [
+pub const HELP: [(&str, &str); 54] = [
     ("Up Down  j k", "select a process"),
     ("PgUp PgDn  Ctrl-U Ctrl-D", "one page"),
     ("Home End  g G", "first, last"),
@@ -60,6 +60,8 @@ pub const HELP: [(&str, &str); 52] = [
     ("", "  NVMe disk at 100% can do still more"),
     ("Net color", "share of the link speed, else of"),
     ("", "  the config or the highest rate"),
+    ("resent", "TCP data that was lost and sent again;"),
+    ("", "  from 1% on, a connection is bad"),
     ("GPU", "without cap_perfmon only your own"),
     ("", "  processes (setcap cap_perfmon+ep)"),
     ("DISK/s", "n/a: belongs to another user"),

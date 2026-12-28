@@ -74,6 +74,7 @@ fn check(snapshot: &Snapshot) {
             percents.extend([stall.some, stall.full]);
         }
     }
+    percents.push(snapshot.tcp.get().and_then(|tcp| tcp.retransmitted));
     if let Some(disks) = snapshot.disks.get() {
         percents.extend(disks.iter().map(|disk| disk.busy));
     }
@@ -112,6 +113,7 @@ fn complete_laptop() {
         "measured, not missing"
     );
     assert_eq!(snapshot.network.get().unwrap()[0].down, Some(0.0));
+    assert_eq!(snapshot.tcp.get().unwrap().connections, Some(40));
     assert!(!snapshot.disks.get().unwrap().is_empty());
     let sensors = snapshot.sensors.get().unwrap();
     assert_eq!(sensors.package.unwrap().celsius, 54.0);

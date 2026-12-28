@@ -103,6 +103,13 @@ fn system(step: usize, now: Instant) -> Update {
         ),
         disks: Sample::new(now, Some(vec![disk("nvme0n1", 4.0), disk("sda", 97.0)])),
         network: Sample::new(now, Some(network)),
+        tcp: Sample::new(
+            now,
+            Some(Tcp {
+                retransmitted: Some(1.3),
+                connections: Some(42),
+            }),
+        ),
     }
 }
 

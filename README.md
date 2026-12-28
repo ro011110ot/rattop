@@ -16,7 +16,7 @@ rattop  testhost  load 0.82 0.64 0.51  bat 87% -12.3W 2h 10m  procs 6  up 4d 15h
 ## What it shows
 
 - CPU with clock, temperature and power, memory, swap, zram, disks and file systems,
-  network, battery, and Intel, AMD or NVIDIA graphics
+  network, TCP data that was sent again, battery, and Intel, AMD or NVIDIA graphics
 - how long tasks had to **wait** for CPU, memory and disk (`stall`, from the kernel's PSI),
   not only how busy these are
 - processes as a list, as a tree, or added up per service, app, container and VM

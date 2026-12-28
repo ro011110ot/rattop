@@ -18,6 +18,7 @@ mod rate;
 #[cfg(test)]
 mod robustness;
 mod sensors;
+mod tcp;
 #[cfg(test)]
 mod testing;
 mod throttle;
@@ -32,7 +33,7 @@ use std::time::{Duration, Instant};
 
 use crate::model::{
     Battery, Cpu, Disk, Filesystem, Gpu, Interface, Memory, Pressure, Process, ProcessDetails,
-    Sample, Sensors, Snapshot,
+    Sample, Sensors, Snapshot, Tcp,
 };
 use rate::Now;
 
@@ -79,6 +80,7 @@ pub enum Update {
         pressure: Sample<Pressure>,
         disks: Sample<Vec<Disk>>,
         network: Sample<Vec<Interface>>,
+        tcp: Sample<Tcp>,
     },
     Processes(Sample<Vec<Process>>),
     /// More about the watched process.
@@ -103,12 +105,14 @@ impl Update {
                 pressure,
                 disks,
                 network,
+                tcp,
             } => {
                 snapshot.cpu = cpu;
                 snapshot.memory = memory;
                 snapshot.pressure = pressure;
                 snapshot.disks = disks;
                 snapshot.network = network;
+                snapshot.tcp = tcp;
             }
             Self::Processes(processes) => snapshot.set_processes(processes),
             Self::Details(_) => {}
@@ -144,6 +148,7 @@ fn fail(snapshot: &mut Snapshot, source: Source) {
             snapshot.pressure = Sample::Unavailable;
             snapshot.disks = Sample::Unavailable;
             snapshot.network = Sample::Unavailable;
+            snapshot.tcp = Sample::Unavailable;
             // They are checked with every sample of this source.
             snapshot.alarms = Vec::new();
         }
@@ -260,6 +265,7 @@ struct System {
     pressure: pressure::PressureCollector,
     disks: disk::DiskCollector,
     network: network::NetworkCollector,
+    tcp: tcp::TcpCollector,
     power: power::PowerCollector,
     clock: rate::RateClock,
 }
@@ -272,6 +278,7 @@ impl System {
             pressure: pressure::PressureCollector::new(roots),
             disks: disk::DiskCollector::new(roots),
             network: network::NetworkCollector::new(roots),
+            tcp: tcp::TcpCollector::new(roots),
             power: power::PowerCollector::new(roots),
             clock: rate::RateClock::default(),
         }
@@ -290,6 +297,7 @@ impl Collector for System {
             pressure: Sample::new(at, self.pressure.sample(seconds)),
             disks: Sample::new(at, self.disks.sample(seconds)),
             network: Sample::new(at, self.network.sample(seconds)),
+            tcp: Sample::new(at, self.tcp.sample(seconds)),
         })
     }
 }

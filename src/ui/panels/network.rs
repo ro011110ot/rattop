@@ -14,6 +14,8 @@ use crate::ui::widgets::{Point, frame, graph};
 const SMALLEST_PEAK: f64 = 1_000_000.0;
 /// Smallest full height of a graph, so that background noise stays small.
 const SMALLEST_SCALE: f64 = 10_240.0;
+/// Percent of TCP data sent again that counts as 100 %. Healthy connections are below 1.
+const BAD_CONNECTION: f64 = 5.0;
 
 type Rate = fn(&Interface) -> Option<f64>;
 
@@ -30,7 +32,11 @@ pub fn draw(view: &View, gpu_line: bool, area: Rect, buf: &mut Buffer) {
     let graph_height = if graph_height >= 2 { graph_height } else { 0 };
     let list_height = usize::from(available - graph_height);
     let (offset, position) = window(interfaces.len(), list_height, app.network_offset);
-    let note = info(vec![view.age(&snapshot.network), position.map(Into::into)]);
+    let note = info(vec![
+        view.age(&snapshot.network),
+        retransmitted(view),
+        position.map(Into::into),
+    ]);
     let border = view.border(Panel::Network, view.theme.borders.network);
     let inner = frame("NET", note, border, view.theme, area, buf);
     let width = usize::from(inner.width);
@@ -60,6 +66,14 @@ pub fn draw(view: &View, gpu_line: bool, area: Rect, buf: &mut Buffer) {
         };
         super::gpu::short_line(view, width).render(row, buf);
     }
+}
+
+fn retransmitted(view: &View) -> Option<Span<'static>> {
+    let percent = view.app.snapshot.tcp.get()?.retransmitted?;
+    let style = view
+        .theme
+        .percent(Metric::Network, percent / BAD_CONNECTION * 100.0);
+    Some(Span::styled(format!("resent {percent:.1}%"), style))
 }
 
 /// Bytes per second that count as 100 %: link, configured value or highest rate so far.

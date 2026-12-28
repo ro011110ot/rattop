@@ -1008,6 +1008,7 @@ mod tests {
             pressure: Sample::Unavailable,
             disks: Sample::Unavailable,
             network: Sample::Unavailable,
+            tcp: Sample::Unavailable,
         }
     }
 

@@ -90,6 +90,7 @@ pub struct Snapshot {
     pub disks: Sample<Vec<Disk>>,
     pub filesystems: Sample<Vec<Filesystem>>,
     pub network: Sample<Vec<Interface>>,
+    pub tcp: Sample<Tcp>,
     pub sensors: Sample<Sensors>,
     pub battery: Sample<Battery>,
     pub gpus: Sample<Vec<Gpu>>,
@@ -136,6 +137,7 @@ impl Default for Snapshot {
             disks: Sample::Pending,
             filesystems: Sample::Pending,
             network: Sample::Pending,
+            tcp: Sample::Pending,
             sensors: Sample::Pending,
             battery: Sample::Pending,
             gpus: Sample::Pending,
@@ -439,6 +441,15 @@ pub struct Interface {
     pub up_rate: Option<f64>,
 }
 
+/// All TCP connections of the system together.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tcp {
+    /// Percent of the segments of the last seconds that were sent again. `None` with little
+    /// traffic.
+    pub retransmitted: Option<f64>,
+    pub connections: Option<u64>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sensors {
     pub package: Option<Temperature>,
@@ -657,7 +668,7 @@ pub struct Priority {
 }
 
 pub fn percent(part: u64, total: u64) -> Option<f64> {
-    (total > 0).then(|| part as f64 / total as f64 * 100.0)
+    (total > 0).then_some(part as f64 / total as f64 * 100.0)
 }
 
 #[cfg(test)]

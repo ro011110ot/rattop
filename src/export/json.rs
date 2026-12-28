@@ -25,6 +25,7 @@ struct Report<'a> {
     disks: Option<Vec<Disk<'a>>>,
     filesystems: Option<Vec<Filesystem<'a>>>,
     network: Option<Vec<Interface<'a>>>,
+    tcp: Option<Tcp>,
     fans: Option<Vec<Fan<'a>>>,
     battery: Option<Battery>,
     gpus: Option<Vec<Gpu<'a>>>,
@@ -116,6 +117,13 @@ struct Interface<'a> {
     receive_bytes_per_second: Option<f64>,
     transmit_bytes_per_second: Option<f64>,
     link_bytes_per_second: Option<f64>,
+}
+
+#[derive(Serialize)]
+struct Tcp {
+    /// Over the last seconds. `null` with little traffic.
+    retransmitted_percent: Option<f64>,
+    connections: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -224,6 +232,10 @@ pub fn json(snapshot: &Snapshot, host: &str, interval: Duration) -> Result<Strin
             receive_bytes_per_second: interface.down.map(round),
             transmit_bytes_per_second: interface.up_rate.map(round),
             link_bytes_per_second: interface.link_speed,
+        }),
+        tcp: snapshot.tcp.get().map(|tcp| Tcp {
+            retransmitted_percent: tcp.retransmitted.map(round),
+            connections: tcp.connections,
         }),
         fans: list(sensors.map(|sensors| &sensors.fans), |fan| Fan {
             name: &fan.name,

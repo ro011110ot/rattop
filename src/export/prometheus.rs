@@ -359,6 +359,16 @@ fn devices(out: &mut Writer, snapshot: &Snapshot) {
         rates.push((label("transmit"), interface.up_rate));
     }
     out.gauge("network_bytes_per_second", "Network traffic.", rates);
+    if let Some(tcp) = snapshot.tcp.get() {
+        let help = "Share of the TCP segments of the last seconds that were sent again.";
+        out.single(
+            "tcp_retransmitted_ratio",
+            help,
+            tcp.retransmitted.map(ratio),
+        );
+        let value = tcp.connections.map(|count| count as f64);
+        out.single("tcp_connections", "Established TCP connections.", value);
+    }
 
     let gpus = snapshot.gpus.get().map_or(&[][..], Vec::as_slice);
     let numbered = || {
