@@ -181,18 +181,22 @@ command = [
         );
         let mut session = Session::with_config((120, 50), &config);
         session.wait_for("MY PANEL");
-        assert!(is_running(&mark));
+        wait_until("not started", || is_running(&mark));
         kill_process(Pid::from_child(&session.child), signal).unwrap();
         if signal == Signal::TERM {
             session.assert_clean_end(143);
         } else {
             session.child.wait().unwrap();
         }
-        let start = Instant::now();
-        while is_running(&mark) {
-            assert!(start.elapsed() < Duration::from_secs(10), "left behind");
-            thread::sleep(Duration::from_millis(5));
-        }
+        wait_until("left behind", || !is_running(&mark));
+    }
+}
+
+fn wait_until(what: &str, check: impl Fn() -> bool) {
+    let start = Instant::now();
+    while !check() {
+        assert!(start.elapsed() < Duration::from_secs(10), "{what}");
+        thread::sleep(Duration::from_millis(5));
     }
 }
 

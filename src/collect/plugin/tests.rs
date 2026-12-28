@@ -151,7 +151,8 @@ fn nothing_is_left_after_a_timeout() {
     let children = Children::default();
     let mut program = children.start(&shell(STUBBORN, None).command).unwrap();
     let pids = pids(&mut program);
-    assert!(pids.iter().all(|pid| exists(pid)));
+    // While a program is being started, it has no command line for a moment.
+    wait_until("not started", || pids.iter().all(|pid| exists(pid)));
     let step = program.step(Some(Instant::now())).unwrap();
     assert!(matches!(step, Step::TimedOut));
     drop(program);
