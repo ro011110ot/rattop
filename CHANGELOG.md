@@ -3,6 +3,14 @@
 The versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor
 version (0.x) may change the config file, the keys or the output.
 
+## 0.1.1 (2026-12-28)
+
+The program itself is the same as in 0.1.0.
+
+- The README explains how to install the finished, static program for x86-64 Linux that comes
+  with every release
+- New versions reach crates.io straight from the CI, without a stored token
+
 ## 0.1.0 (2026-12-28)
 
 The first release.
