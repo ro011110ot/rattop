@@ -53,5 +53,35 @@ core over 20 s with 7.6 MiB RSS. `--serve` without a terminal and without reques
 1.2 % over 15 s with 5.9 MiB. The memory with a full history was not measured again; a
 snapshot has only grown by the list of alarms, the governor and two counters.
 
-Ideas for phase 6: keep `stat` files open between rounds, and search for GPU clients less
-often.
+## Phase 6: side by side with btop
+
+2026-12-28. Both programs run at the same moment in terminals of the same size, with a 1 s
+interval (`btop -u 1000`) and the default settings. 12 s of warm-up, then three rounds of
+15 s; the table has the median. "Without rights" uses a copy of the installed btop, because
+the original has `cap_perfmon` and `cap_dac_read_search`. About 380 processes, desktop in
+use. The earlier tables on this page compared programs with different rights.
+
+| Terminal | Rights | rsTOP CPU | btop CPU | rsTOP RSS | btop RSS | rsTOP output | btop output |
+|---|---|---|---|---|---|---|---|
+| 200x50 | none | 1.22 % | 0.61 % | 8.2 MiB | 8.5 MiB | 9 KiB/s | 30 KiB/s |
+| 200x50 | `cap_perfmon` | 1.36 % | 0.63 % | 7.9 MiB | 8.8 MiB | 9 KiB/s | 29 KiB/s |
+| 400x100 | none | 1.42 % | 0.62 % | 10.7 MiB | 8.7 MiB | 19 KiB/s | 82 KiB/s |
+
+CPU is the share of one core; single rounds of rsTOP differ by up to 0.3 points.
+
+| Goal | Result | |
+|---|---|---|
+| under 1 % of the whole CPU | 0.3 to 0.4 % (4 threads) | met |
+| under 30 MB RSS | 8 to 11 MiB | met |
+| under 50 MB with 10 minutes of history | 13.8 MiB after 10 min 40 s, 13.9 MiB rewound | met |
+| start in under 200 ms | 5 ms to the first screen, 46 ms to the first values (median of 10) | met |
+
+btop needs about half the CPU time. By thread at 200x50, rsTOP spends 0.70 % on processes,
+0.22 % on the GPU, 0.14 % on drawing and 0.17 % on the rest. It reads more than btop: disk
+usage and cgroup of the processes and the GPU time of each one. How much of the difference
+comes from that was not measured.
+
+Reading `stat` and `io` with one `read` instead of `read_to_end` lowered the process thread
+from 0.78 % to 0.70 % in a run of both versions side by side, which is hardly more than the
+noise. Not tried: keeping the `stat` files open between rounds, and searching for GPU
+clients less often. Both goals are met with a wide margin without them.

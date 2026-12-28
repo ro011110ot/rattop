@@ -7,6 +7,7 @@ src/
 ├── main.rs          # wiring, main loop, everything with side effects
 ├── cli.rs  tui.rs  logging.rs  control.rs   # control.rs: signals, priorities
 ├── notify.rs        # desktop notifications
+├── manual.rs        # manual page, from the options and the help window
 ├── export/          # --once --json, metrics for Prometheus
 ├── app/
 │   ├── mod.rs       # App state, Action, Effect, dialogs, pause, visible panels
@@ -237,6 +238,9 @@ needed 0.6 % of one core in our short measurement, so matching btop is the harde
 
 - Collectors get their root path; tests build small trees in
   a temporary directory (`collect/testing.rs`).
+- `collect/robustness.rs` builds a complete laptop from `collect/fixtures/laptop.txt`. Then
+  every file goes missing, is empty, cut in half or full of nonsense, one after the other.
+  No collector may crash, and no percentage may leave its range.
 - `rate.rs` and `app/` do no I/O and get unit tests without a terminal.
 - `TestBackend` snapshots for 80x24, 120x40 and 400x60, plus tiny sizes.
 - End-to-end tests in a pseudo-terminal: start, quit, signals, terminal restored, options
