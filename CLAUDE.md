@@ -2,8 +2,8 @@
 
 Fast, clearly structured system monitor for the Linux terminal, built with Rust and
 Ratatui. Inspired by btop, but an independent project and not a port.
-Crate and binary: `rattop`, called rsTOP or `rstop` until 2026-12-28 (the directory still
-is). The older `../rstop` is a read-only reference; never edit it.
+Crate and binary: `rattop`, called rsTOP or `rstop` until 2026-12-28. The
+older `../rstop` is a read-only reference; never edit it.
 
 ## Sources of truth
 - `docs/spec.md`: the full brief (German original). It wins over this summary.
