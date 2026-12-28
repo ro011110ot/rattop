@@ -1,0 +1,22 @@
+# Changelog
+
+The versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor
+version (0.x) may change the config file, the keys or the output.
+
+## 0.1.0 (2026-12-28)
+
+The first release.
+
+- Panels for CPU, memory and swap, disks, network, graphics, processes and plugins, with
+  graphs, presets and an options menu
+- Processes as a list, a tree or in groups per service, app, container and virtual machine;
+  filter, details, follow, signals, freeze and priorities
+- Rewind through the last 10 minutes, with a timeline of CPU peaks and alarms
+- Pressure (PSI), thermal throttling, CPU power, battery and TCP data that was sent again
+- Graphics from Intel and AMD, and from NVIDIA with the feature `nvidia`
+- Alarms with hysteresis, optionally as messages on the desktop
+- Names of Docker and Podman containers, off by default
+- Plugins: your own programs that print JSON
+- One measurement as JSON (`--once --json`), and metrics for Prometheus (`--serve`)
+- Themes of btop, 16 and 256 colors and `NO_COLOR`
+- Completions, a manual page and a package for Arch Linux

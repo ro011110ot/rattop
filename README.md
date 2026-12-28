@@ -54,8 +54,12 @@ the CPU usage of the last 10 minutes.
 rattop runs on Linux and needs Rust 1.88 or newer to build:
 
 ```bash
-cargo install --locked --git https://github.com/ro011110ot/rattop
+cargo install --locked rattop
 ```
+
+For the newest state from this repository, use
+`cargo install --locked --git https://github.com/ro011110ot/rattop`.
+[CHANGELOG.md](CHANGELOG.md) lists what is new in each version.
 
 <details>
 <summary><b>NVIDIA graphics</b></summary>

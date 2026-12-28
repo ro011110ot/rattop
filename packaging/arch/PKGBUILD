@@ -1,12 +1,12 @@
-# Builds the last commit of the repository that contains this file:
+# Builds the newest state of the main branch on GitHub:
 #   cd packaging/arch && makepkg -si
-# Once the repository is public, put its address into `url` and `source`.
 
 pkgname=rattop-git
 pkgver=0.1.0.r30.g49e3fa2
 pkgrel=1
 pkgdesc='Fast, clearly structured system monitor for the Linux terminal'
 arch=('x86_64')
+url='https://github.com/ro011110ot/rattop'
 license=('MIT')
 depends=('glibc' 'gcc-libs')
 makedepends=('cargo' 'git')
@@ -18,7 +18,7 @@ optdepends=(
 provides=('rattop')
 conflicts=('rattop')
 install=rattop.install
-source=("rattop::git+file://$(git rev-parse --show-toplevel)")
+source=("rattop::git+$url.git")
 sha256sums=('SKIP')
 
 pkgver() {
@@ -59,6 +59,6 @@ package() {
   install -Dm644 rattop.zsh "$pkgdir/usr/share/zsh/site-functions/_rattop"
   install -Dm644 rattop.fish "$pkgdir/usr/share/fish/vendor_completions.d/rattop.fish"
   install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
-  install -Dm644 README.md docs/plugins.md -t "$pkgdir/usr/share/doc/rattop"
+  install -Dm644 README.md CHANGELOG.md docs/plugins.md -t "$pkgdir/usr/share/doc/rattop"
   install -Dm755 plugins/* -t "$pkgdir/usr/share/doc/rattop/plugins"
 }

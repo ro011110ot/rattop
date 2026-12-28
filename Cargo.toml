@@ -6,7 +6,10 @@ rust-version = "1.88"
 license = "MIT"
 repository = "https://github.com/ro011110ot/rattop"
 description = "Fast, clearly structured system monitor for the Linux terminal"
-publish = false
+keywords = ["monitor", "system", "tui", "ratatui", "process"]
+categories = ["command-line-utilities"]
+# What crates.io gets. The rest is only in the repository.
+include = ["/src", "/tests", "/plugins", "/README.md", "/CHANGELOG.md", "/LICENSE"]
 
 [features]
 default = []
