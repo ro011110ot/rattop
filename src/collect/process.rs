@@ -52,7 +52,7 @@ impl ProcessCollector {
             known: HashMap::new(),
             clock: RateClock::default(),
             round: 0,
-            buffer: Vec::with_capacity(4096),
+            buffer: vec![0; 4096],
             ticks_per_second: rustix::param::clock_ticks_per_second() as f64,
             page_size: rustix::param::page_size() as u64,
         }
@@ -91,12 +91,7 @@ impl ProcessCollector {
     }
 
     fn read(&mut self, path: &Path, seconds: Option<f64>) -> Option<(Process, Known)> {
-        self.buffer.clear();
-        File::open(path.join("stat"))
-            .ok()?
-            .read_to_end(&mut self.buffer)
-            .ok()?;
-        let stat = Stat::from_read(self.buffer.as_slice()).ok()?;
+        let stat = Stat::from_read(self.read_once(&path.join("stat"))?).ok()?;
         let id = ProcessId {
             pid: stat.pid,
             start_time: stat.starttime,
@@ -153,14 +148,16 @@ impl ProcessCollector {
         Some((process, known))
     }
 
+    /// These files come from the kernel in one piece and are far smaller than the buffer.
+    /// `read_to_end` would need three more system calls for each of them.
+    fn read_once(&mut self, path: &Path) -> Option<&[u8]> {
+        let length = File::open(path).ok()?.read(&mut self.buffer).ok()?;
+        self.buffer.get(..length)
+    }
+
     /// Only what reached a disk, not what came from the cache.
     fn io_total(&mut self, path: &Path) -> Option<u64> {
-        self.buffer.clear();
-        File::open(path.join("io"))
-            .ok()?
-            .read_to_end(&mut self.buffer)
-            .ok()?;
-        let text = std::str::from_utf8(&self.buffer).ok()?;
+        let text = std::str::from_utf8(self.read_once(&path.join("io"))?).ok()?;
         let value = |key: &str| {
             let line = text.lines().find_map(|line| line.strip_prefix(key))?;
             line.trim().parse::<u64>().ok()
