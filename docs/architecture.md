@@ -24,6 +24,7 @@ src/
 │   ├── cpu.rs  memory.rs  disk.rs  mounts.rs  network.rs  tcp.rs  process.rs  details.rs
 │   ├── power.rs  sensors.rs  battery.rs  pressure.rs  throttle.rs
 │   ├── cgroup.rs    # path -> service, app, container, VM
+│   ├── plugin/      # programs of the user: threads, processes, JSON format
 │   ├── containers.rs # names of containers, if wanted
 │   └── gpu/         # GpuBackend trait; intel.rs, amd.rs, nvidia.rs (feature),
 │                    # clients.rs (usage per process through fdinfo)
@@ -51,12 +52,13 @@ save the config) instead of doing I/O. `main` hands effects to a small executor.
 | GPU | Active backend, `fdinfo` of all readable processes | set interval |
 | Details | One process in the details window; its memory map can block | set interval |
 | Containers | Asks Docker and Podman for names; only if enabled | 10 s |
+| One per plugin | Starts the program, reads its output | own interval, or blocks |
 | Notify | Runs `notify-send`, one at a time | on demand |
 | Prometheus | Answers one request at a time, at most 2 s each; only if enabled | blocks |
 | Mounts | One short thread per mount for `statvfs`, at most one call in flight | 5 s |
 
 - All threads send to one bounded channel (64 messages). Collectors use `try_send` and
-  drop a sample if the UI is behind. Input and signals use `send`.
+  drop a sample if the UI is behind. Input, signals and plugins use `send`.
 - A hung mount blocks only its own worker. The panel shows the last value and its age.
 - On exit, collector threads are not joined, because one of them may hang. `main` restores
   the terminal and returns.
@@ -156,6 +158,22 @@ HTTP/1.0, so that the answer has no chunks). The process collector never waits f
 takes the newest list and reads the groups of containers again when that has changed. A
 new container can therefore have its ID for up to 10 s. Without the option, no socket is
 opened.
+
+## Plugins
+
+`docs/plugins.md` has the format and the promises. How they are kept:
+
+- A program is started with `setsid`, so it has no terminal and leads its own process group.
+  Signals go to the group and reach its children too.
+- The thread waits with `poll` for the output, the error output and a `pidfd`, which tells
+  that the program has ended even if somebody else still holds the pipe.
+- A program is only reaped under the lock of `Children`, which also has the list of groups.
+  So a signal cannot hit a group whose number was given to somebody else.
+- `collect::start` returns a guard. Dropping it ends all plugins. `PR_SET_PDEATHSIG` covers
+  the case that rattop is killed. It belongs to the thread that starts the program, which
+  therefore lives as long as the program.
+- Reports are part of the snapshot, so rewinding and graphs need no extra code. A row is
+  found again by its label.
 
 ## Rewind
 

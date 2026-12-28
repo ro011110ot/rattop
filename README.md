@@ -21,6 +21,7 @@ rattop  testhost  load 0.82 0.64 0.51  bat 87% -12.3W 2h 10m  procs 6  up 4d 15h
   not only how busy these are
 - processes as a list, as a tree, or added up per service, app, container and VM
 - the last 10 minutes: pause and **rewind** to see what caused a peak
+- values of **your own programs** in panels of their own, see [plugins](docs/plugins.md)
 - alarms with your own limits, thermal throttling, JSON output and Prometheus metrics
 
 What cannot be measured is hidden or shown as `n/a`, never as an invented 0. Color is never
@@ -102,7 +103,7 @@ As root, for example on a Proxmox host, everything is visible without this comma
 | `x`, `z`, `n` | send a signal, freeze or continue, change the priority; all ask first |
 | Space | pause, or back to live |
 | `,` `.`, `;` `:`, `<` `>` | rewind and forward by 1 s, 10 s, 1 min |
-| `1` to `6`, `p` `P` | show or hide panels, change the preset |
+| `1` to `7`, `p` `P` | show or hide panels, change the preset |
 | `+` `-` | longer or shorter interval |
 | `o` | options |
 | `q` | quit |
@@ -128,6 +129,9 @@ stay. Options on the command line win over the file, see `rattop --help`.
 - **Container names:** with `container_names = true`, rattop asks Docker and Podman for the
   names of containers. This is off by default, because access to the Docker socket is as
   powerful as root. rattop sends only one request, which reads the list of containers.
+- **Plugins:** a program in any language prints a line of JSON, and rattop makes a panel from
+  it. `plugins/` has two examples, [docs/plugins.md](docs/plugins.md) explains the format.
+  Only programs in your config file are started, with your rights.
 - **Alarms:** see `[[alarms]]` in the file. Messages on the desktop are off by default and
   need `notify-send`.
 

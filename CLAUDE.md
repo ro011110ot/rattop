@@ -15,6 +15,8 @@ older `../rstop` is a read-only reference; never edit it.
 ## Workflow
 - Work through phases 0 to 6 in order. At the end of each phase (in phase 5 after 5a
   and 5b), summarize what is done and open, then stop and wait for the user's OK.
+- Phase 7 was added by the user on 2026-12-28: TCP retransmissions, container names and
+  plugins (`docs/plugins.md`). It replaces the exclusion of plugins in the spec.
 - No application code before the user's OK to phase 2.
 - Chat in German. Code, comments, README, program output, skill files, `docs/` and
   commit messages in English.
