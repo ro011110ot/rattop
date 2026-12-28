@@ -3,7 +3,7 @@
 # Once the repository is public, put its address into `url` and `source`.
 
 pkgname=rstop-git
-pkgver=0.1.0.r0.g0000000
+pkgver=0.1.0.r30.g49e3fa2
 pkgrel=1
 pkgdesc='Fast, clearly structured system monitor for the Linux terminal'
 arch=('x86_64')
@@ -47,7 +47,8 @@ build() {
 check() {
   cd rstop
   export CARGO_TARGET_DIR=target
-  cargo test --frozen
+  # In release mode, so that the dependencies are not built a second time.
+  cargo test --frozen --release
 }
 
 package() {
