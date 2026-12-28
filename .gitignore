@@ -1,1 +1,18 @@
 /target
+
+# makepkg
+/packaging/arch/rattop/
+/packaging/arch/src/
+/packaging/arch/pkg/
+*.pkg.tar*
+
+# Snapshots that nobody has reviewed yet
+*.snap.new
+*.pending-snap
+
+# Python, for the example plugin
+__pycache__/
+
+# Personal settings of Claude Code
+/.claude/settings.local.json
+/CLAUDE.local.md
