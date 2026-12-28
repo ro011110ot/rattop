@@ -186,7 +186,7 @@ impl Config {
 }
 
 pub fn default_path() -> Option<PathBuf> {
-    Some(base_directory("XDG_CONFIG_HOME", ".config")?.join("rstop/config.toml"))
+    Some(base_directory("XDG_CONFIG_HOME", ".config")?.join("rattop/config.toml"))
 }
 
 /// The XDG directory, or its default below the home directory.

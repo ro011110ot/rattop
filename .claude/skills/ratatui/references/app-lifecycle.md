@@ -219,4 +219,4 @@ problem. In raw mode Ctrl-Z and Ctrl-C arrive as key events, not as signals.
 The Elm pattern fits a monitor: events become messages, `update(&mut model, message)`
 changes the state without I/O, `view(&model, frame)` only draws. Returning a follow-up
 message from `update` is optional. The component pattern (every panel handles its own
-events, state and drawing) mixes what rsTOP keeps apart.
+events, state and drawing) mixes what rattop keeps apart.

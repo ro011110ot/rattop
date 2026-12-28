@@ -1,9 +1,9 @@
 ---
 name: ratatui
-description: Ratatui 0.30.2 reference for rsTOP. Use before writing, changing, reviewing or debugging any terminal UI code here - widgets, layout, styles and colors, graphs, tables, custom widgets, terminal setup and restore, event loop, mouse, TestBackend tests - and whenever a Ratatui or crossterm API, a deprecation or a compile error from them comes up.
+description: Ratatui 0.30.2 reference for rattop. Use before writing, changing, reviewing or debugging any terminal UI code here - widgets, layout, styles and colors, graphs, tables, custom widgets, terminal setup and restore, event loop, mouse, TestBackend tests - and whenever a Ratatui or crossterm API, a deprecation or a compile error from them comes up.
 ---
 
-# Ratatui for rsTOP
+# Ratatui for rattop
 
 Documents **Ratatui 0.30.2** (tag `ratatui-v0.30.2`): `ratatui-core` 0.1.2,
 `ratatui-widgets` 0.3.2, crossterm 0.29.0, minimum Rust 1.88. Many examples on the web are
@@ -64,7 +64,7 @@ pub fn main() -> std::io::Result<()> {
     ratatui::run(|terminal| {
         loop {
             terminal.draw(|frame| {
-                let block = Block::bordered().title("rsTOP");
+                let block = Block::bordered().title("rattop");
                 frame.render_widget(Paragraph::new("any key quits").block(block), frame.area());
             })?;
             if event::read()?.is_key_press() {

@@ -1,11 +1,11 @@
-# rsTOP
+# rattop
 
 A fast, clearly structured system monitor for the Linux terminal, written in Rust with
 [Ratatui](https://ratatui.rs). Inspired by [btop](https://github.com/aristocratos/btop),
 but an independent project and not a port.
 
 ```text
-rsTOP  testhost  load 0.82 0.64 0.51  bat 87% -12.3W 2h 10m  procs 6  up 4d 15h  1.0s
+rattop  testhost  load 0.82 0.64 0.51  bat 87% -12.3W 2h 10m  procs 6  up 4d 15h  1.0s
 ╭ CPU  Test CPU 9000 ───────────────────────── 80%  2.4 GHz  54°C  stall 18%  6.4 W ╮
 │                  ⡆  ⢰   ⡆  ⢰   ⡆  ⢰   ⡆  ⢰    C0  ■■■■■■■■■■···  80%  0.8G 51°C  │
 │                 ⢠⡇  ⣼  ⢠⡇  ⣼  ⢠⡇  ⣼  ⢠⡇  ⣼  ⢠ C1  ■■■■■■■■■■■··  87%  1.3G 51°C  │
@@ -28,8 +28,8 @@ the only information. It runs on Linux only.
 
 ## Installation
 
-`cargo install rstop` installs an unrelated program that has the same name on crates.io.
-Build rsTOP from a clone of this repository. It needs Rust 1.88 or newer:
+rattop is not on crates.io yet. Build it from a clone of this repository. It needs Rust
+1.88 or newer:
 
 ```bash
 cargo install --locked --path .
@@ -46,23 +46,23 @@ this one file. NVIDIA is not supported in it.
 ```bash
 rustup target add x86_64-unknown-linux-musl
 cargo build --locked --release --target x86_64-unknown-linux-musl
-scp target/x86_64-unknown-linux-musl/release/rstop server:
+scp target/x86_64-unknown-linux-musl/release/rattop server:
 ```
 
 ### Completions and manual page
 
 ```bash
-rstop --man > ~/.local/share/man/man1/rstop.1
-rstop --completions bash > ~/.local/share/bash-completion/completions/rstop
-rstop --completions fish > ~/.config/fish/completions/rstop.fish
-rstop --completions zsh > _rstop    # move it to a directory in your $fpath
+rattop --man > ~/.local/share/man/man1/rattop.1
+rattop --completions bash > ~/.local/share/bash-completion/completions/rattop
+rattop --completions fish > ~/.config/fish/completions/rattop.fish
+rattop --completions zsh > _rattop    # move it to a directory in your $fpath
 ```
 
 The directories must exist.
 
 ## More values with `cap_perfmon`
 
-rsTOP runs as a normal user. Some values are then missing or incomplete:
+rattop runs as a normal user. Some values are then missing or incomplete:
 
 | Value | Normal user | With `cap_perfmon` |
 |---|---|---|
@@ -71,24 +71,24 @@ rsTOP runs as a normal user. Some values are then missing or incomplete:
 | Disk usage per process | only your own processes | only your own processes |
 
 ```bash
-sudo setcap cap_perfmon+ep "$(command -v rstop)"
+sudo setcap cap_perfmon+ep "$(command -v rattop)"
 ```
 
 What this allows: the program may observe the performance of the whole system, including
-processes of other users. rsTOP uses it only to read the counters of the GPU and of the CPU
+processes of other users. rattop uses it only to read the counters of the GPU and of the CPU
 power. It allows no changes and gives no access to files, and it is much less than running
 the program as root.
 
 - Everybody who can start this file gets these values. On a computer with several users,
   decide whether you want that.
 - The right belongs to the file. After an update or a new build, run the command again.
-- Remove it with `sudo setcap -r "$(command -v rstop)"`.
+- Remove it with `sudo setcap -r "$(command -v rattop)"`.
 
 As root, for example on a Proxmox host, everything is visible without this command.
 
 ## Keys
 
-`?` shows all keys and explains the terms on the screen. `man rstop` has the same list.
+`?` shows all keys and explains the terms on the screen. `man rattop` has the same list.
 
 | Key | Action |
 |---|---|
@@ -114,15 +114,15 @@ The mouse works for the wheel, rows and column titles.
 All settings are optional. Print a commented file with every default:
 
 ```bash
-mkdir -p ~/.config/rstop
-rstop --default-config > ~/.config/rstop/config.toml
+mkdir -p ~/.config/rattop
+rattop --default-config > ~/.config/rattop/config.toml
 ```
 
 The most common settings can also be changed with `o` and saved from there; your comments
-stay. Options on the command line win over the file, see `rstop --help`.
+stay. Options on the command line win over the file, see `rattop --help`.
 
-- **Themes:** rsTOP reads the themes of btop, also from `~/.config/btop/themes`.
-  `rstop --list-themes` shows what it finds.
+- **Themes:** rattop reads the themes of btop, also from `~/.config/btop/themes`.
+  `rattop --list-themes` shows what it finds.
 - **Colors:** if they look wrong over SSH, try `--color truecolor` or `--color 256`.
   `NO_COLOR` is respected.
 - **Alarms:** see `[[alarms]]` in the file. Messages on the desktop are off by default and
@@ -131,12 +131,12 @@ stay. Options on the command line win over the file, see `rstop --help`.
 ## For scripts and monitoring
 
 ```bash
-rstop --once --json | jq .memory
+rattop --once --json | jq .memory
 ```
 
 This measures for one interval and prints one line. Missing values are `null`.
 
-`rstop --serve` offers metrics for Prometheus at `http://127.0.0.1:9469/metrics` without a
+`rattop --serve` offers metrics for Prometheus at `http://127.0.0.1:9469/metrics` without a
 terminal. With `[prometheus]` in the config file, they are also there while the normal
 program runs. There is no password, so think twice before you use another address than
 127.0.0.1.

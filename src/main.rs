@@ -58,7 +58,7 @@ fn main() -> ExitCode {
         // The usual exit code of a program that was ended by a signal.
         Ok(Some(signal)) => ExitCode::from(u8::try_from(128 + signal).unwrap_or(1)),
         Err(error) => {
-            eprintln!("rstop: {error:#}");
+            eprintln!("rattop: {error:#}");
             ExitCode::FAILURE
         }
     }
@@ -75,7 +75,7 @@ fn run(args: &Args) -> Result<Option<i32>> {
     if let Some(shell) = args.completions {
         let mut command = Args::command();
         let mut script = Vec::new();
-        clap_complete::generate(shell, &mut command, "rstop", &mut script);
+        clap_complete::generate(shell, &mut command, "rattop", &mut script);
         return print(&script);
     }
     if args.man {
@@ -83,7 +83,7 @@ fn run(args: &Args) -> Result<Option<i32>> {
     }
     let config = Config::load(args.config.as_deref())?;
     if let Err(error) = logging::start(args.log_level) {
-        eprintln!("rstop: no log file: {error:#}");
+        eprintln!("rattop: no log file: {error:#}");
     }
     let settings = args.apply(config.settings.clone());
     if !config
@@ -126,7 +126,7 @@ fn run(args: &Args) -> Result<Option<i32>> {
     }
     let mut exporter = None;
     if app.config.prometheus.enabled {
-        // A second rsTOP at the same time is normal, and only one can have the port.
+        // A second rattop at the same time is normal, and only one can have the port.
         match Exporter::start(app.config.prometheus.address) {
             Ok((started, _)) => exporter = Some(started),
             Err(error) => app.show_message(format!("{error:#}"), true, Instant::now()),

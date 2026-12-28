@@ -2,14 +2,14 @@
 
 Measured on the ThinkPad L570 on 2026-12-27 after phase 3. Release build, 1 s interval,
 about 465 processes, normal user, desktop in use. CPU time of all threads, taken from
-`schedstat` after 12 s of warm-up. Single runs of 30 s (rsTOP) and 20 s (btop 1.4.8 with
+`schedstat` after 12 s of warm-up. Single runs of 30 s (rattop) and 20 s (btop 1.4.8 with
 `-u 1000`), so small differences mean nothing.
 
 | Terminal | Program | CPU (one core) | RSS | Output |
 |---|---|---|---|---|
-| 200x50 | rsTOP | 1.5 % | 6.5 MiB | 8 KiB/s |
+| 200x50 | rattop | 1.5 % | 6.5 MiB | 8 KiB/s |
 | 200x50 | btop | 0.8 % | 8.9 MiB | 29 KiB/s |
-| 400x100 | rsTOP | 1.8 % | 9.4 MiB | 30 KiB/s |
+| 400x100 | rattop | 1.8 % | 9.4 MiB | 30 KiB/s |
 | 400x100 | btop | 0.9 % | 9.3 MiB | 82 KiB/s |
 
 The RSS of btop comes from a run with its default interval of 2 s.
@@ -17,9 +17,9 @@ The RSS of btop comes from a run with its default interval of 2 s.
 - 1.5 % of one core is 0.4 % of the whole CPU. The goal is under 1 %.
 - RSS with full graph history (1000 samples, 400x100, 0.1 s interval): 12.5 MiB. This is
   not yet the 10 minute rewind with process lists.
-- rsTOP by thread at 200x50: processes 0.72 %, GPU 0.56 %, drawing 0.13 %, others 0.13 %.
+- rattop by thread at 200x50: processes 0.72 %, GPU 0.56 %, drawing 0.13 %, others 0.13 %.
 - The comparison is not exact: the installed btop has `cap_perfmon` and reads the GPU
-  through the PMU, while rsTOP goes through `fdinfo` of all own processes.
+  through the PMU, while rattop goes through `fdinfo` of all own processes.
 
 ## After phase 4
 
@@ -61,13 +61,13 @@ interval (`btop -u 1000`) and the default settings. 12 s of warm-up, then three 
 the original has `cap_perfmon` and `cap_dac_read_search`. About 380 processes, desktop in
 use. The earlier tables on this page compared programs with different rights.
 
-| Terminal | Rights | rsTOP CPU | btop CPU | rsTOP RSS | btop RSS | rsTOP output | btop output |
+| Terminal | Rights | rattop CPU | btop CPU | rattop RSS | btop RSS | rattop output | btop output |
 |---|---|---|---|---|---|---|---|
 | 200x50 | none | 1.22 % | 0.61 % | 8.2 MiB | 8.5 MiB | 9 KiB/s | 30 KiB/s |
 | 200x50 | `cap_perfmon` | 1.36 % | 0.63 % | 7.9 MiB | 8.8 MiB | 9 KiB/s | 29 KiB/s |
 | 400x100 | none | 1.42 % | 0.62 % | 10.7 MiB | 8.7 MiB | 19 KiB/s | 82 KiB/s |
 
-CPU is the share of one core; single rounds of rsTOP differ by up to 0.3 points.
+CPU is the share of one core; single rounds of rattop differ by up to 0.3 points.
 
 | Goal | Result | |
 |---|---|---|
@@ -76,7 +76,7 @@ CPU is the share of one core; single rounds of rsTOP differ by up to 0.3 points.
 | under 50 MB with 10 minutes of history | 13.8 MiB after 10 min 40 s, 13.9 MiB rewound | met |
 | start in under 200 ms | 5 ms to the first screen, 46 ms to the first values (median of 10) | met |
 
-btop needs about half the CPU time. By thread at 200x50, rsTOP spends 0.70 % on processes,
+btop needs about half the CPU time. By thread at 200x50, rattop spends 0.70 % on processes,
 0.22 % on the GPU, 0.14 % on drawing and 0.17 % on the rest. It reads more than btop: disk
 usage and cgroup of the processes and the GPU time of each one. How much of the difference
 comes from that was not measured.

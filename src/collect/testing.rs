@@ -17,7 +17,7 @@ pub struct Tree {
 impl Tree {
     pub fn new() -> Self {
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("rstop-test-{}-{number}", std::process::id());
+        let name = format!("rattop-test-{}-{number}", std::process::id());
         let root = std::env::temp_dir().join(name);
         for part in ["proc", "sys", "etc"] {
             fs::create_dir_all(root.join(part)).unwrap();

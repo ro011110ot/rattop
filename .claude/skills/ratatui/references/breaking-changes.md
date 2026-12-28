@@ -80,4 +80,4 @@ Checked against the source of 0.30.2; the website still says otherwise:
   default is `Flex::Start`.
 - "Under the hood" uses `buf.get_mut`, "The Elm Architecture" uses `frame.set_cursor`.
 - The panic hook examples with `unwrap` and the `Tui` struct (tokio, unbounded channel,
-  `unwrap` in `Drop`) are not a model for rsTOP.
+  `unwrap` in `Drop`) are not a model for rattop.

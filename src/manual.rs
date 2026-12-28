@@ -10,26 +10,26 @@ use crate::ui::HELP;
 
 const FILES: [(&str, &str); 3] = [
     (
-        "~/.config/rstop/config.toml",
-        "Settings. rstop --default-config prints a commented file with all defaults.",
+        "~/.config/rattop/config.toml",
+        "Settings. rattop --default-config prints a commented file with all defaults.",
     ),
     (
-        "~/.config/rstop/themes",
+        "~/.config/rattop/themes",
         "Own themes in the format of btop, next to those in ~/.config/btop/themes and \
          /usr/share/btop/themes.",
     ),
     (
-        "~/.local/state/rstop/rstop.log",
+        "~/.local/state/rattop/rattop.log",
         "Warnings and errors, started anew when it exceeds 1 MiB.",
     ),
 ];
 
 const RIGHTS: [&str; 3] = [
-    "rsTOP needs no special rights. Without them, it shows the GPU usage of your own \
+    "rattop needs no special rights. Without them, it shows the GPU usage of your own \
      processes only, no CPU power, and the disk usage of your own processes.",
-    "The first two become complete with: sudo setcap cap_perfmon+ep <path to rstop>",
+    "The first two become complete with: sudo setcap cap_perfmon+ep <path to rattop>",
     "This right lets the program observe the performance of the whole system, including \
-     processes of other users. rsTOP only reads the counters of the GPU and of the CPU power \
+     processes of other users. rattop only reads the counters of the GPU and of the CPU power \
      with it. It allows no changes and gives no access to files. Everybody who can start this \
      file gets these values. An update replaces the file, so the command is needed again.",
 ];

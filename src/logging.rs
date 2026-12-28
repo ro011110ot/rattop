@@ -16,10 +16,10 @@ pub fn start(level: LevelFilter) -> Result<()> {
         return Ok(());
     }
     let state = base_directory("XDG_STATE_HOME", ".local/state").context("no home directory")?;
-    let directory = state.join("rstop");
+    let directory = state.join("rattop");
     fs::create_dir_all(&directory)
         .with_context(|| format!("cannot create {}", directory.display()))?;
-    let path = directory.join("rstop.log");
+    let path = directory.join("rattop.log");
     let large = fs::metadata(&path).is_ok_and(|file| file.len() > MAX_SIZE);
     let file = OpenOptions::new()
         .create(true)

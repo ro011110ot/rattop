@@ -2,7 +2,7 @@
 #   cd packaging/arch && makepkg -si
 # Once the repository is public, put its address into `url` and `source`.
 
-pkgname=rstop-git
+pkgname=rattop-git
 pkgver=0.1.0.r30.g49e3fa2
 pkgrel=1
 pkgdesc='Fast, clearly structured system monitor for the Linux terminal'
@@ -15,49 +15,49 @@ optdepends=(
   'hwdata: names of graphics cards'
   'libnotify: alarms on the desktop'
 )
-provides=('rstop')
-conflicts=('rstop')
-install=rstop.install
-source=("rstop::git+file://$(git rev-parse --show-toplevel)")
+provides=('rattop')
+conflicts=('rattop')
+install=rattop.install
+source=("rattop::git+file://$(git rev-parse --show-toplevel)")
 sha256sums=('SKIP')
 
 pkgver() {
-  cd rstop
+  cd rattop
   local version
   version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
   printf '%s.r%s.g%s' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
 }
 
 prepare() {
-  cd rstop
+  cd rattop
   cargo fetch --locked --target "$CARCH-unknown-linux-gnu"
 }
 
 build() {
-  cd rstop
+  cd rattop
   export CARGO_TARGET_DIR=target
   cargo build --frozen --release
-  local program=target/release/rstop shell
-  "$program" --man > rstop.1
+  local program=target/release/rattop shell
+  "$program" --man > rattop.1
   for shell in bash zsh fish; do
-    "$program" --completions "$shell" > "rstop.$shell"
+    "$program" --completions "$shell" > "rattop.$shell"
   done
 }
 
 check() {
-  cd rstop
+  cd rattop
   export CARGO_TARGET_DIR=target
   # In release mode, so that the dependencies are not built a second time.
   cargo test --frozen --release
 }
 
 package() {
-  cd rstop
-  install -Dm755 target/release/rstop -t "$pkgdir/usr/bin"
-  install -Dm644 rstop.1 -t "$pkgdir/usr/share/man/man1"
-  install -Dm644 rstop.bash "$pkgdir/usr/share/bash-completion/completions/rstop"
-  install -Dm644 rstop.zsh "$pkgdir/usr/share/zsh/site-functions/_rstop"
-  install -Dm644 rstop.fish "$pkgdir/usr/share/fish/vendor_completions.d/rstop.fish"
+  cd rattop
+  install -Dm755 target/release/rattop -t "$pkgdir/usr/bin"
+  install -Dm644 rattop.1 -t "$pkgdir/usr/share/man/man1"
+  install -Dm644 rattop.bash "$pkgdir/usr/share/bash-completion/completions/rattop"
+  install -Dm644 rattop.zsh "$pkgdir/usr/share/zsh/site-functions/_rattop"
+  install -Dm644 rattop.fish "$pkgdir/usr/share/fish/vendor_completions.d/rattop.fish"
   install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
-  install -Dm644 README.md -t "$pkgdir/usr/share/doc/rstop"
+  install -Dm644 README.md -t "$pkgdir/usr/share/doc/rattop"
 }

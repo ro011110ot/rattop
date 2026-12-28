@@ -15,7 +15,7 @@ const SCHEMA_VERSION: u32 = 1;
 #[derive(Serialize)]
 struct Report<'a> {
     schema_version: u32,
-    rstop_version: &'static str,
+    rattop_version: &'static str,
     host: &'a str,
     unix_time: u64,
     interval_seconds: f64,
@@ -191,7 +191,7 @@ pub fn json(snapshot: &Snapshot, host: &str, interval: Duration) -> Result<Strin
     let sensors = snapshot.sensors.get();
     let report = Report {
         schema_version: SCHEMA_VERSION,
-        rstop_version: env!("CARGO_PKG_VERSION"),
+        rattop_version: env!("CARGO_PKG_VERSION"),
         host,
         unix_time: time.map_or(0, |time| time.as_secs()),
         interval_seconds: round(interval.as_secs_f64()),

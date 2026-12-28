@@ -130,7 +130,7 @@ mod tests {
 
     #[test]
     fn new_file_and_link() {
-        let directory = std::env::temp_dir().join(format!("rstop-save-{}", std::process::id()));
+        let directory = std::env::temp_dir().join(format!("rattop-save-{}", std::process::id()));
         let real = directory.join("dotfiles/config.toml");
         save(&real, &settings(), &["theme"]).unwrap();
         assert!(

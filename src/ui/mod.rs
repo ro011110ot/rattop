@@ -99,7 +99,7 @@ fn header(view: &View, area: Rect, buf: &mut Buffer) {
     let (app, theme) = (view.app, view.theme);
     let snapshot = &app.snapshot;
     let mut line = Line::from(vec![
-        Span::styled("rsTOP", theme.key),
+        Span::styled("rattop", theme.key),
         format!("  {}", app.host).into(),
     ]);
     let interval = format!("{:.1}s", app.interval().as_secs_f64());

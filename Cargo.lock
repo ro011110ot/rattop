@@ -1350,6 +1350,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "rattop"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "clap_complete",
+ "clap_mangen",
+ "insta",
+ "libc",
+ "nvml-wrapper",
+ "perf-event-open-sys",
+ "procfs",
+ "ratatui",
+ "regex-lite",
+ "rustix",
+ "serde",
+ "serde_json",
+ "signal-hook",
+ "toml",
+ "toml_edit",
+ "tracing",
+ "tracing-subscriber",
+ "unicode-width",
+]
+
+[[package]]
 name = "redox_syscall"
 version = "0.5.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1398,32 +1424,6 @@ name = "roff"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "323c417e1d9665a65b263ec744ba09030cfb277e9daa0b018a4ab62e57bc8189"
-
-[[package]]
-name = "rstop"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "clap_complete",
- "clap_mangen",
- "insta",
- "libc",
- "nvml-wrapper",
- "perf-event-open-sys",
- "procfs",
- "ratatui",
- "regex-lite",
- "rustix",
- "serde",
- "serde_json",
- "signal-hook",
- "toml",
- "toml_edit",
- "tracing",
- "tracing-subscriber",
- "unicode-width",
-]
 
 [[package]]
 name = "rustc_version"

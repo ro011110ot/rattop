@@ -69,11 +69,11 @@ pub struct Args {
     #[arg(long)]
     pub man: bool,
 
-    /// Config file [default: ~/.config/rstop/config.toml]
+    /// Config file [default: ~/.config/rattop/config.toml]
     #[arg(short, long, value_name = "FILE")]
     pub config: Option<PathBuf>,
 
-    /// Detail of the log in ~/.local/state/rstop/rstop.log: off, error, warn, info, debug
+    /// Detail of the log in ~/.local/state/rattop/rattop.log: off, error, warn, info, debug
     #[arg(long, value_name = "LEVEL", default_value = "warn")]
     pub log_level: LevelFilter,
 }
@@ -112,19 +112,19 @@ mod tests {
     #[test]
     fn arguments() {
         Args::command().debug_assert();
-        let args = Args::try_parse_from(["rstop", "-i", "0.5", "--color", "256"]).unwrap();
+        let args = Args::try_parse_from(["rattop", "-i", "0.5", "--color", "256"]).unwrap();
         let file = Settings {
             theme: "nord".into(),
             tree: true,
             ..Settings::default()
         };
         let settings = args.apply(file);
-        assert!(Args::try_parse_from(["rstop", "--once"]).is_err());
+        assert!(Args::try_parse_from(["rattop", "--once"]).is_err());
         assert_eq!(settings.interval, Duration::from_millis(500));
         assert_eq!(settings.color, ColorChoice::Ansi256);
         assert_eq!((&*settings.theme, settings.tree), ("nord", true));
         for bad in ["0", "61", "NaN", "x", "-1"] {
-            assert!(Args::try_parse_from(["rstop", &format!("--interval={bad}")]).is_err());
+            assert!(Args::try_parse_from(["rattop", &format!("--interval={bad}")]).is_err());
         }
     }
 }

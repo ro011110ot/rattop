@@ -22,7 +22,7 @@ pub fn send_signal(proc: &Path, id: ProcessId, number: i32) -> Result<()> {
     let is_self = i32::try_from(std::process::id()) == Ok(id.pid);
     ensure!(
         !(is_self && signal == Signal::STOP),
-        "rsTOP cannot freeze itself, but Ctrl-Z works"
+        "rattop cannot freeze itself, but Ctrl-Z works"
     );
     match pidfd_send_signal(&open(proc, id)?, signal) {
         Ok(()) => Ok(()),
@@ -241,7 +241,7 @@ mod tests {
     }
 
     #[test]
-    fn rstop_does_not_freeze_itself() {
+    fn rattop_does_not_freeze_itself() {
         let pid = std::process::id() as i32;
         let start_time = Process::new(pid).unwrap().stat().unwrap().starttime;
         let id = ProcessId { pid, start_time };

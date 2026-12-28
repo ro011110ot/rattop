@@ -47,9 +47,9 @@ impl Session {
         tcsetwinsize(&terminal, size).unwrap();
         let end = || Stdio::from(OwnedFd::from(terminal.try_clone().unwrap()));
         let number = SESSIONS.fetch_add(1, Ordering::Relaxed);
-        let name = format!("rstop-e2e-{}-{number}", std::process::id());
+        let name = format!("rattop-e2e-{}-{number}", std::process::id());
         let home = std::env::temp_dir().join(name);
-        let child = Command::new(env!("CARGO_BIN_EXE_rstop"))
+        let child = Command::new(env!("CARGO_BIN_EXE_rattop"))
             .args(["--interval", "0.2", "--log-level", "off"])
             .env("TERM", "xterm-256color")
             .env("XDG_CONFIG_HOME", &home)
@@ -147,16 +147,16 @@ fn options_are_saved() {
     // The ninth option is the sort column.
     session.controller.write_all(b"jjjjjjjjls").unwrap();
     session.wait_for("Saved in");
-    let config = std::fs::read_to_string(session.home.join("rstop/config.toml")).unwrap();
+    let config = std::fs::read_to_string(session.home.join("rattop/config.toml")).unwrap();
     assert!(config.contains("\nsort = \"memory\"\n"), "{config}");
-    assert!(config.starts_with("# rsTOP configuration"));
+    assert!(config.starts_with("# rattop configuration"));
     session.controller.write_all(b"\x03").unwrap();
     session.assert_clean_end(0);
 }
 
 #[test]
 fn default_config_is_printed() {
-    let output = Command::new(env!("CARGO_BIN_EXE_rstop"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rattop"))
         .arg("--default-config")
         .output()
         .unwrap();
@@ -167,14 +167,14 @@ fn default_config_is_printed() {
 #[test]
 fn tiny_terminal() {
     let mut session = Session::start((12, 4));
-    session.wait_for("rsTOP");
+    session.wait_for("rattop");
     session.controller.write_all(b"?q\x03").unwrap();
     session.assert_clean_end(0);
 }
 
 #[test]
 fn wrong_arguments_leave_the_terminal_alone() {
-    let output = Command::new(env!("CARGO_BIN_EXE_rstop"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rattop"))
         .args(["--config", "/nonexistent.toml"])
         .output()
         .unwrap();
@@ -185,7 +185,7 @@ fn wrong_arguments_leave_the_terminal_alone() {
 
 #[test]
 fn once_prints_json() {
-    let output = Command::new(env!("CARGO_BIN_EXE_rstop"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rattop"))
         .args([
             "--once",
             "--json",
@@ -213,11 +213,11 @@ fn once_prints_json() {
 
 #[test]
 fn serve_ends_with_a_signal() {
-    let name = format!("rstop-serve-{}.toml", std::process::id());
+    let name = format!("rattop-serve-{}.toml", std::process::id());
     let config = std::env::temp_dir().join(name);
     // Port 0 is any free one.
     std::fs::write(&config, "[prometheus]\naddress = \"127.0.0.1:0\"\n").unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_rstop"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rattop"))
         .args(["--serve", "--log-level", "off", "--config"])
         .arg(&config)
         .stdout(Stdio::piped())
@@ -236,7 +236,7 @@ fn serve_ends_with_a_signal() {
 #[test]
 fn completions_and_manual_page() {
     let run = |args: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_rstop"))
+        let output = Command::new(env!("CARGO_BIN_EXE_rattop"))
             .args(args)
             .output()
             .unwrap();

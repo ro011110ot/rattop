@@ -52,21 +52,21 @@ jobs:
       - run: cargo build --locked --release --target "$TARGET"
       - name: Test the finished program
         run: |
-          program="target/$TARGET/release/rstop"
+          program="target/$TARGET/release/rattop"
           file "$program" | grep -E 'static(-pie|ally) linked'
           "$program" --once --json | jq -e '.memory != null and .processes != null' > /dev/null
       - name: Collect the files
         run: |
-          mkdir rstop
-          cp "target/$TARGET/release/rstop" README.md LICENSE rstop/
-          rstop/rstop --man > rstop/rstop.1
+          mkdir rattop
+          cp "target/$TARGET/release/rattop" README.md LICENSE rattop/
+          rattop/rattop --man > rattop/rattop.1
           for shell in bash zsh fish; do
-            rstop/rstop --completions "$shell" > "rstop/rstop.$shell"
+            rattop/rattop --completions "$shell" > "rattop/rattop.$shell"
           done
-          tar -czf rstop-x86_64-linux.tar.gz rstop
+          tar -czf rattop-x86_64-linux.tar.gz rattop
       # An artifact would lose the executable bit without the archive.
       - uses: actions/upload-artifact@v7
         with:
-          name: rstop-x86_64-linux
-          path: rstop-x86_64-linux.tar.gz
+          name: rattop-x86_64-linux
+          path: rattop-x86_64-linux.tar.gz
           if-no-files-found: error

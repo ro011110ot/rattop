@@ -171,7 +171,7 @@ snapshot and history. Continuing swaps them, so the graphs have no gap.
 call remains there. Both work per thread in Linux, so all threads with the priority of the
 main thread are changed. Those that differ were set by the program itself and stay.
 
-rsTOP refuses to freeze itself, because nobody could restore the terminal.
+rattop refuses to freeze itself, because nobody could restore the terminal.
 
 ## Alarms
 

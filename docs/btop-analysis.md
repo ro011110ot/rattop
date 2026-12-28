@@ -1,6 +1,6 @@
 # btop analysis (phase 1)
 
-What btop does on Linux, how it does it, and what rsTOP should do differently.
+What btop does on Linux, how it does it, and what rattop should do differently.
 
 - Source: <https://github.com/aristocratos/btop>, commit
   `d6bc536030fb0485a0cc944f47a18ee61c258aa3` (2026-12-16, `v1.4.8-26-gd6bc536`)
@@ -101,7 +101,7 @@ but only the maximum is shown.
 `make setcap` grants `cap_perfmon` and `cap_dac_read_search`. The CachyOS package ships
 with both set **[tested]**. `cap_dac_read_search` lets the program read every file on the
 system, which is a lot for one RAPL counter. `cap_perfmon` alone covers the i915 PMU, and
-the `power` PMU also offers `energy-pkg`. rsTOP should therefore get CPU watts through
+the `power` PMU also offers `energy-pkg`. rattop should therefore get CPU watts through
 perf and need only one capability. To be proven in phase 4.
 
 ## 2. Architecture, threads and drawing
@@ -265,18 +265,18 @@ Needed for the parser in phase 4:
   `inactive_fg`, `process_*` follows `cpu_*`. Unknown names are ignored.
 
 The theme files have no license header of their own. Many name an author in a comment,
-and the repository is Apache-2.0. If rsTOP ships any of them, it must keep these comments
+and the repository is Apache-2.0. If rattop ships any of them, it must keep these comments
 and include the license and the source.
 
 **Open design question:** btop themes have three-color gradients per metric. Our spec has
 one shared function with four stops (0, 50, 75, 90). Suggestion for phase 4: the theme
 supplies start, middle and end colors, and the thresholds still come from our function.
 
-## 4. What rsTOP can do better
+## 4. What rattop can do better
 
 ### 4.1 Weaknesses in the code
 
-| # | Finding | Consequence | rsTOP |
+| # | Finding | Consequence | rattop |
 |---|---|---|---|
 | 1 | Collection runs in one thread, one source after the other | One blocked source freezes everything; exit after 30 s | Collectors off the UI thread, bounded channel |
 | 2 | Disk read and write are bytes per interval | At the default 2 s interval the number is twice the real rate, and the label does not say so | Divide by the time that really passed |
@@ -300,7 +300,7 @@ supplies start, middle and end colors, and the thresholds still come from our fu
 Open issues by reactions, as of 2026-12-27 (60 of 509 open issues considered, 28
 descriptions read, long ones only in part). "Extra" means that it is not in the spec yet.
 
-| Issue | Reactions | Wish | rsTOP |
+| Issue | Reactions | Wish | rattop |
 |---|---|---|---|
 | #495 | 70 | Network usage per process | Not planned, see 4.3 |
 | #414 | 41 | Read long command lines | **Extra**, small: scrollable text in the details (phase 4) |

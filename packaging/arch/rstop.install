@@ -1,8 +1,0 @@
-post_install() {
-  echo 'Optional, for the whole GPU usage and the CPU power (see "man rstop", RIGHTS):'
-  echo '  sudo setcap cap_perfmon+ep /usr/bin/rstop'
-}
-
-post_upgrade() {
-  post_install
-}

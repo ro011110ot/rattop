@@ -11,7 +11,7 @@ use super::clients::{Clients, busy_percent};
 use super::{Card, GpuBackend};
 use crate::model::{Engine, Gpu, GpuSource};
 
-const HINT: &str = "all processes: sudo setcap cap_perfmon+ep <path to rstop>";
+const HINT: &str = "all processes: sudo setcap cap_perfmon+ep <path to rattop>";
 
 pub struct Intel {
     card: Card,

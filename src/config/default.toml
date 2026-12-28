@@ -1,13 +1,13 @@
-# rsTOP configuration
+# rattop configuration
 #
-# Place this file at ~/.config/rstop/config.toml. All values are optional. The options
+# Place this file at ~/.config/rattop/config.toml. All values are optional. The options
 # menu (key o) can change the settings above the first section; your comments stay.
 
 # Seconds between two updates, 0.1 to 60.
 interval = 1.0
 
 # "default", the name of a btop theme or the path of a .theme file. Names are searched in
-# ~/.config/rstop/themes, ~/.config/btop/themes and /usr/share/btop/themes.
+# ~/.config/rattop/themes, ~/.config/btop/themes and /usr/share/btop/themes.
 theme = "default"
 
 # Use the background color of the theme. false keeps the one of the terminal.
@@ -90,8 +90,8 @@ history_minutes = 10
 # metric = "battery"
 # limit = 10
 
-# Metrics for Prometheus at http://127.0.0.1:9469/metrics while rsTOP runs, also without a
-# terminal: rstop --serve. There is no password, so with any other address than 127.0.0.1
+# Metrics for Prometheus at http://127.0.0.1:9469/metrics while rattop runs, also without a
+# terminal: rattop --serve. There is no password, so with any other address than 127.0.0.1
 # everybody in the network can read them. Command lines are never part of it.
 # [prometheus]
 # enabled = false

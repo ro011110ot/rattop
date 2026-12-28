@@ -20,7 +20,7 @@ colors. The numbers in the titles are the keys that toggle a panel.
 The GPU has one line in the network panel.
 
 ```text
-rsTOP  myhost  up 3d 4h  load 0.82 0.64 0.51    BAT 81%    1.0s  LIVE  14:02:11
+rattop  myhost  up 3d 4h  load 0.82 0.64 0.51   BAT 81%    1.0s  LIVE  14:02:11
 +- 1 CPU ------------------------------------------------- 2.4 GHz  54 C  9 W -+
 |                                             C0 [####........]  31% 2.4G 50C  |
 | ::::     ::                       :::    :  C1 [#...........]  12% 2.3G 51C  |
@@ -49,7 +49,7 @@ rsTOP  myhost  up 3d 4h  load 0.82 0.64 0.51    BAT 81%    1.0s  LIVE  14:02:11
 ## 120x40 (normal)
 
 ```text
-rsTOP  myhost  up 3d 4h  load 0.82 0.64 0.51  procs 362          BAT 81% 8.9W 3h10m          1.0s  LIVE  14:02:11
+rattop  myhost  up 3d 4h  load 0.82 0.64 0.51  procs 362         BAT 81% 8.9W 3h10m          1.0s  LIVE  14:02:11
 +- 1 CPU  Intel Core i5-7300U ------------------------------------------------------------- 31%  2.4 GHz  54 C  9.1 W -+
 |                                                    :                         C0 [######..............]  31% 2.4G 50C |
 | ::                                        :::     :::       :                C1 [##..................]  12% 2.3G 51C |
@@ -98,7 +98,7 @@ the I/O, GPU and group columns; until then the GPU panel is taller. The lines ar
 characters long, so view this without line wrapping.
 
 ```text
-rsTOP  myhost  up 3d 4h  load 0.82 0.64 0.51  procs 362  threads 1417                                                                                                     BAT 81% 8.9W 3h10m   fan 2900 rpm                                                                                                                                                                             1.0s  LIVE  14:02:11
+rattop  myhost  up 3d 4h  load 0.82 0.64 0.51  procs 362  threads 1417                                                                                                    BAT 81% 8.9W 3h10m   fan 2900 rpm                                                                                                                                                                             1.0s  LIVE  14:02:11
 +- 1 CPU  Intel Core i5-7300U ----------------------------------------------------------------------- 31%  2.4 GHz  54 C  9.1 W -++- 2 MEM --------------------------------------------------------------------------------++- 6 PROCESSES --------------------------------------------------------------------------------------------------------------------------------------------------- 362  sort: cpu -+
 |                                                                                      C0 [######............]  31%  2.4 GHz 50 C|| RAM   [###################...............................]  38%  11.9G / 31.2G         ||    PID NAME              USER     CPU% v   MEM  NI   READ/s  WRITE/s  GPU   TIME+  GROUP                    COMMAND                                                              |
 |                                                    :                                 :::::::    ::::::          :          ::  || Swap  [#.................................................]   2%   340M / 31.2G         ||   4101 firefox           me       12.4   812M   0       0B     1.2M   3%   12:41  app-firefox.scope        /usr/lib/firefox/firefox                                              |

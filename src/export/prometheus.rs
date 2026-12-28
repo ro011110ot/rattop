@@ -128,7 +128,7 @@ fn respond(
     }
     match path.split('?').next() {
         Some("/metrics") => ("200 OK", metrics()),
-        Some("/") => ("200 OK", "rsTOP, see /metrics\n".into()),
+        Some("/") => ("200 OK", "rattop, see /metrics\n".into()),
         _ => ("404 Not Found", "see /metrics\n".into()),
     }
 }
@@ -155,10 +155,10 @@ impl Writer {
         if values.peek().is_none() {
             return;
         }
-        let _ = writeln!(self.text, "# HELP rstop_{name} {help}");
-        let _ = writeln!(self.text, "# TYPE rstop_{name} {kind}");
+        let _ = writeln!(self.text, "# HELP rattop_{name} {help}");
+        let _ = writeln!(self.text, "# TYPE rattop_{name} {kind}");
         for (labels, value) in values {
-            let _ = writeln!(self.text, "rstop_{name}{labels} {value}");
+            let _ = writeln!(self.text, "rattop_{name}{labels} {value}");
         }
     }
 
@@ -194,7 +194,7 @@ fn metrics(snapshot: &Snapshot, now: Instant) -> String {
         text: String::new(),
     };
     let info = labels(&[("version", env!("CARGO_PKG_VERSION"))]);
-    out.gauge("info", "Version of rsTOP.", vec![(info, Some(1.0))]);
+    out.gauge("info", "Version of rattop.", vec![(info, Some(1.0))]);
     ages(&mut out, snapshot, now);
     system(&mut out, snapshot);
     devices(&mut out, snapshot);
@@ -463,11 +463,11 @@ mod tests {
     fn text_format() {
         let text = metrics(&snapshot(), Instant::now());
         for line in [
-            "# TYPE rstop_cpu_usage_ratio gauge",
-            "rstop_cpu_usage_ratio 0.25",
-            "rstop_load_average{minutes=\"1\"} 0.1",
-            "rstop_filesystem_size_bytes{mount=\"/a \\\"b\\\"\\\\\\n\",disk=\"sda\"} 100",
-            "rstop_group_cpu_cores{kind=\"service\",name=\"web\"} 1.5",
+            "# TYPE rattop_cpu_usage_ratio gauge",
+            "rattop_cpu_usage_ratio 0.25",
+            "rattop_load_average{minutes=\"1\"} 0.1",
+            "rattop_filesystem_size_bytes{mount=\"/a \\\"b\\\"\\\\\\n\",disk=\"sda\"} 100",
+            "rattop_group_cpu_cores{kind=\"service\",name=\"web\"} 1.5",
         ] {
             assert!(text.lines().any(|found| found == line), "{line} in\n{text}");
         }
@@ -487,7 +487,7 @@ mod tests {
             "GET /metrics HTTP/1.1\r\nHost: localhost:1\r\n\r\n",
         );
         assert!(answer.starts_with("HTTP/1.1 200 OK\r\n"));
-        assert!(answer.contains("\nrstop_cpu_usage_ratio 0.25\n"));
+        assert!(answer.contains("\nrattop_cpu_usage_ratio 0.25\n"));
         drop(silent);
         let answer = get(address, "GET /x HTTP/1.1\r\n\r\n");
         assert!(answer.starts_with("HTTP/1.1 404"));

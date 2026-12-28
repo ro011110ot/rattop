@@ -79,7 +79,7 @@ fn directories() -> Vec<PathBuf> {
     let config = base_directory("XDG_CONFIG_HOME", ".config");
     let own = config
         .iter()
-        .flat_map(|config| [config.join("rstop/themes"), config.join("btop/themes")]);
+        .flat_map(|config| [config.join("rattop/themes"), config.join("btop/themes")]);
     let system = ["/usr/local/share/btop/themes", "/usr/share/btop/themes"];
     own.chain(system.map(PathBuf::from)).collect()
 }

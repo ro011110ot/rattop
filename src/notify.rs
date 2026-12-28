@@ -39,8 +39,8 @@ impl Notifier {
 fn work(program: &str, receiver: &Receiver<String>, failed: impl Fn(String)) {
     for text in receiver {
         let result = Command::new(program)
-            .args(["--app-name=rsTOP", "--icon=utilities-system-monitor", "--"])
-            .args(["rsTOP", &escape(&text)])
+            .args(["--app-name=rattop", "--icon=utilities-system-monitor", "--"])
+            .args(["rattop", &escape(&text)])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
