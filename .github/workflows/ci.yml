@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - run: rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo test --locked
+      - run: cargo test --locked --all-features
+
+  licenses:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+
+  oldest-rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The same version as rust-version in Cargo.toml.
+      - run: rustup toolchain install 1.88 --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo +1.88 check --locked --all-features
+
+  # One file for every x86-64 Linux, whatever its glibc. Without NVIDIA, because a static
+  # program cannot load the library of the driver.
+  static:
+    runs-on: ubuntu-latest
+    env:
+      TARGET: x86_64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --target "$TARGET"
+      - run: rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked --release --target "$TARGET"
+      - name: Test the finished program
+        run: |
+          program="target/$TARGET/release/rstop"
+          file "$program" | grep -E 'static(-pie|ally) linked'
+          "$program" --once --json | jq -e '.memory != null and .processes != null' > /dev/null
+      - name: Collect the files
+        run: |
+          mkdir rstop
+          cp "target/$TARGET/release/rstop" README.md LICENSE rstop/
+          rstop/rstop --man > rstop/rstop.1
+          for shell in bash zsh fish; do
+            rstop/rstop --completions "$shell" > "rstop/rstop.$shell"
+          done
+          tar -czf rstop-x86_64-linux.tar.gz rstop
+      # An artifact would lose the executable bit without the archive.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rstop-x86_64-linux
+          path: rstop-x86_64-linux.tar.gz
+          if-no-files-found: error
