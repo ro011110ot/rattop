@@ -9,6 +9,7 @@ use std::time::Instant;
 use procfs::FromRead;
 use procfs::process::Stat;
 
+use super::containers::Names;
 use super::cpu::uptime;
 use super::rate::{Now, RateClock, delta, per_second};
 use super::{Collector, Roots, Update, cgroup, read_text};
@@ -31,9 +32,19 @@ struct Known {
     group: Arc<Group>,
 }
 
+impl Known {
+    fn is_container(&self) -> bool {
+        matches!(self.group.kind, GroupKind::Docker | GroupKind::Podman)
+    }
+}
+
 pub struct ProcessCollector {
     proc: PathBuf,
     users: Users,
+    containers: Names,
+    /// Those of this round.
+    names: Arc<HashMap<String, String>>,
+    names_changed: bool,
     known: HashMap<ProcessId, Known>,
     clock: RateClock,
     round: u32,
@@ -49,6 +60,9 @@ impl ProcessCollector {
             roots: roots.clone(),
             proc: roots.proc.clone(),
             users: Users::new(roots),
+            containers: Names::start(&roots.sockets),
+            names: Arc::default(),
+            names_changed: false,
             known: HashMap::new(),
             clock: RateClock::default(),
             round: 0,
@@ -70,6 +84,9 @@ impl ProcessCollector {
         let uptime = uptime(&self.roots);
         self.round = self.round.wrapping_add(1);
         self.users.next_round();
+        let names = self.containers.get();
+        self.names_changed = !Arc::ptr_eq(&names, &self.names);
+        self.names = names;
         let mut known = HashMap::with_capacity(self.known.len());
         let mut processes = Vec::with_capacity(self.known.len());
         for entry in entries.flatten() {
@@ -103,7 +120,8 @@ impl ProcessCollector {
             let used = delta(old.ticks, ticks)? as f64 / self.ticks_per_second;
             Some(used / seconds * 100.0)
         });
-        let refresh = self.round.wrapping_add(stat.pid.unsigned_abs()) % REFRESH_ROUNDS == 0;
+        let refresh = self.round.wrapping_add(stat.pid.unsigned_abs()) % REFRESH_ROUNDS == 0
+            || self.names_changed && old.as_ref().is_some_and(Known::is_container);
         let io_before = old.as_ref().and_then(|old| old.io);
         // Most files belong to other users, so they are tried only now and then.
         let io = if old.is_none() || refresh || io_before.is_some() {
@@ -121,7 +139,7 @@ impl ProcessCollector {
                 command: shared(old.as_ref().map(|old| &old.command), command_line(path)),
                 user: self.users.name(fs::metadata(path).ok()?.uid()),
                 group: {
-                    let new = group(path, stat.pid, stat.ppid);
+                    let new = self.group(path, stat.pid, stat.ppid);
                     match old {
                         Some(old) if *old.group == new => old.group,
                         _ => new.into(),
@@ -146,6 +164,16 @@ impl ProcessCollector {
             gpu: None,
         };
         Some((process, known))
+    }
+
+    fn group(&self, path: &Path, pid: i32, parent: i32) -> Group {
+        let mut group = group(path, pid, parent);
+        if matches!(group.kind, GroupKind::Docker | GroupKind::Podman)
+            && let Some(name) = self.names.get(&group.name)
+        {
+            group.name.clone_from(name);
+        }
+        group
     }
 
     /// These files come from the kernel in one piece and are far smaller than the buffer.
@@ -329,6 +357,27 @@ mod tests {
             assert!(Arc::ptr_eq(&first.name, &next.name));
             assert!(Arc::ptr_eq(&first.group, &next.group));
         }
+    }
+
+    #[test]
+    fn containers_get_their_name_later() {
+        let tree = Tree::new();
+        let id = "0123456789abcdef".repeat(4);
+        process(&tree, 10, "nginx", 1, 5);
+        process(&tree, 11, "other", 1, 5);
+        let path = format!("0::/system.slice/docker-{id}.scope\n");
+        tree.file("proc/10/cgroup", &path);
+        let mut collector = ProcessCollector::new(&tree.roots());
+        let mut name = |second| {
+            let sample = collector.sample(at(second)).unwrap();
+            let process = sample.iter().find(|p| p.id.pid == 10).unwrap();
+            let name = process.group.name.clone();
+            let names = HashMap::from([("0123456789ab".into(), "web".into())]);
+            collector.containers = Names::fixed(names);
+            name
+        };
+        assert_eq!(name(1), "0123456789ab");
+        assert_eq!(name(2), "web");
     }
 
     #[test]

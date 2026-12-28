@@ -2,6 +2,7 @@
 
 mod battery;
 mod cgroup;
+mod containers;
 mod cpu;
 mod details;
 mod disk;
@@ -37,6 +38,7 @@ use crate::model::{
 };
 use rate::Now;
 
+pub use containers::default_sockets;
 pub use details::Watched;
 pub use pace::Pace;
 
@@ -48,6 +50,8 @@ pub struct Roots {
     pub etc: PathBuf,
     /// Has the names of PCI devices.
     pub share: PathBuf,
+    /// Docker and Podman are asked for the names of containers. Empty by default.
+    pub sockets: Vec<PathBuf>,
 }
 
 impl Default for Roots {
@@ -57,6 +61,7 @@ impl Default for Roots {
             sys: "/sys".into(),
             etc: "/etc".into(),
             share: "/usr/share".into(),
+            sockets: Vec::new(),
         }
     }
 }

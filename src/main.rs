@@ -99,7 +99,7 @@ fn run(args: &Args) -> Result<Option<i32>> {
         );
     }
     if args.once {
-        let roots = Roots::default();
+        let roots = roots(&config);
         let snapshot = export::measure(&roots, settings.interval)?;
         let text = export::json(&snapshot, &host_name(&roots.proc), settings.interval)?;
         return print(format!("{text}\n").as_bytes());
@@ -118,7 +118,7 @@ fn run(args: &Args) -> Result<Option<i32>> {
         ),
     };
     let theme = new_theme(&config, &settings, &palette);
-    let roots = Roots::default();
+    let roots = roots(&config);
     let host = host_name(&roots.proc);
     let mut app = App::new(host, config, settings.clone(), theme::names());
     if let Some(warning) = warning {
@@ -162,6 +162,15 @@ fn run(args: &Args) -> Result<Option<i32>> {
     .run(&receiver)
 }
 
+fn roots(config: &Config) -> Roots {
+    let mut roots = Roots::default();
+    if config.container_names {
+        let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+        roots.sockets = collect::default_sockets(runtime.as_deref());
+    }
+    roots
+}
+
 fn print(bytes: &[u8]) -> Result<Option<i32>> {
     let mut out = std::io::stdout();
     match out.write_all(bytes).and_then(|()| out.flush()) {
@@ -177,7 +186,7 @@ fn serve(config: &Config, settings: &Settings) -> Result<()> {
     let (sender, receiver) = sync_channel(64);
     spawn_signals(sender.clone())?;
     let (pace, watched) = (Pace::new(settings.interval), Watched::default());
-    collect::start(&Roots::default(), &pace, &watched, &sender, Message::Update)?;
+    collect::start(&roots(config), &pace, &watched, &sender, Message::Update)?;
     drop(sender);
     println!("Metrics at http://{address}/metrics");
     let mut snapshot = Snapshot::default();

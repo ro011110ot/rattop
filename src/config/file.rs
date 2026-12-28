@@ -36,6 +36,7 @@ struct File {
     presets: Option<Vec<FilePreset>>,
     notifications: Option<bool>,
     alarms: Option<Vec<FileAlarm>>,
+    container_names: bool,
     prometheus: FilePrometheus,
 }
 
@@ -145,6 +146,7 @@ pub fn parse(text: &str) -> Result<Config> {
         },
         link_speed: checker.speeds(file.link_speed)?,
         alarms: checker.alarms(file.alarms)?,
+        container_names: file.container_names,
         prometheus: Prometheus {
             enabled: file.prometheus.enabled,
             address: match file.prometheus.address {

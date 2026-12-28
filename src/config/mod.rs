@@ -39,6 +39,8 @@ pub struct Config {
     pub history: Duration,
     /// Empty if there should be none.
     pub alarms: Vec<Rule>,
+    /// Ask Docker and Podman for the names of containers.
+    pub container_names: bool,
     pub prometheus: Prometheus,
     /// Mbit/s.
     link_speed: BTreeMap<String, f64>,
@@ -121,6 +123,7 @@ impl Default for Config {
             critical_temperature: None,
             history: Duration::from_secs(600),
             alarms: Rule::defaults(),
+            container_names: false,
             prometheus: Prometheus::default(),
             link_speed: BTreeMap::new(),
         }
@@ -324,6 +327,16 @@ mod tests {
         assert_eq!(color(&gradients.disk), Color::Rgb(0, 0, 255));
         assert_eq!(config.link_speed("wlan0"), Some(50_000_000.0));
         assert_eq!(config.link_speed("eth0"), None);
+    }
+
+    #[test]
+    fn container_names() {
+        assert!(!Config::default().container_names);
+        assert!(
+            Config::parse("container_names = true")
+                .unwrap()
+                .container_names
+        );
     }
 
     #[test]

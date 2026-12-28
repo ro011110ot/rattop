@@ -125,6 +125,9 @@ stay. Options on the command line win over the file, see `rattop --help`.
   `rattop --list-themes` shows what it finds.
 - **Colors:** if they look wrong over SSH, try `--color truecolor` or `--color 256`.
   `NO_COLOR` is respected.
+- **Container names:** with `container_names = true`, rattop asks Docker and Podman for the
+  names of containers. This is off by default, because access to the Docker socket is as
+  powerful as root. rattop sends only one request, which reads the list of containers.
 - **Alarms:** see `[[alarms]]` in the file. Messages on the desktop are off by default and
   need `notify-send`.
 
@@ -148,7 +151,7 @@ Command lines are in neither of them, because they can contain passwords.
 - Without root, the disk usage of processes of other users is unknown.
 - The disk priority only has an effect with some I/O schedulers, such as BFQ.
 - Thermal throttling is only counted by Intel CPUs.
-- Docker containers are shown with their ID, not with their name.
+- Docker and Podman containers are shown with their ID, unless you set `container_names`.
 
 ## Development
 

@@ -65,6 +65,7 @@ impl Tree {
             sys: self.root.join("sys"),
             etc: self.root.join("etc"),
             share: self.root.join("share"),
+            sockets: Vec::new(),
         }
     }
 }

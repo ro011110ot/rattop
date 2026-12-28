@@ -34,6 +34,12 @@ sort = "cpu"
 # Show the start and the end of alarms on the desktop too. Needs notify-send.
 notifications = false
 
+# Show containers of Docker and Podman with their name instead of their ID. For this, rattop
+# reads the list of containers from the socket of the daemon. Your user needs access to it.
+# For Docker this means the group "docker", whose members can do anything on the computer, as
+# if they were root. So do not join it only for the names.
+container_names = false
+
 # Minutes that can be rewound, 1 to 120. They are only kept in memory.
 history_minutes = 10
 

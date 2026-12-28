@@ -24,6 +24,7 @@ src/
 │   ├── cpu.rs  memory.rs  disk.rs  mounts.rs  network.rs  tcp.rs  process.rs  details.rs
 │   ├── power.rs  sensors.rs  battery.rs  pressure.rs  throttle.rs
 │   ├── cgroup.rs    # path -> service, app, container, VM
+│   ├── containers.rs # names of containers, if wanted
 │   └── gpu/         # GpuBackend trait; intel.rs, amd.rs, nvidia.rs (feature),
 │                    # clients.rs (usage per process through fdinfo)
 ├── model/           # plain snapshot types, history ring buffer
@@ -49,6 +50,7 @@ save the config) instead of doing I/O. `main` hands effects to a small executor.
 | Sensors | hwmon, battery; can be slow on some hardware | set interval, at least 1 s |
 | GPU | Active backend, `fdinfo` of all readable processes | set interval |
 | Details | One process in the details window; its memory map can block | set interval |
+| Containers | Asks Docker and Podman for names; only if enabled | 10 s |
 | Notify | Runs `notify-send`, one at a time | on demand |
 | Prometheus | Answers one request at a time, at most 2 s each; only if enabled | blocks |
 | Mounts | One short thread per mount for `statvfs`, at most one call in flight | 5 s |
@@ -146,8 +148,14 @@ from the text color, so that its contrast is similar in all themes.
 
 The group of a process comes from its cgroup path alone. The outermost container counts, so
 Docker inside of an LXC container belongs to the container. All instances of an app are one
-group. Docker containers only have their ID, because the name would need the daemon. Memory
-is the sum of the resident sizes and counts shared pages several times.
+group. Memory is the sum of the resident sizes and counts shared pages several times.
+
+The cgroup of a container only has its ID. With `container_names`, a thread asks the
+daemons of Docker and Podman every 10 s (`GET /containers/json` over the Unix socket, with
+HTTP/1.0, so that the answer has no chunks). The process collector never waits for it: it
+takes the newest list and reads the groups of containers again when that has changed. A
+new container can therefore have its ID for up to 10 s. Without the option, no socket is
+opened.
 
 ## Rewind
 
