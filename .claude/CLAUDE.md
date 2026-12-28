@@ -6,7 +6,7 @@ Crate and binary: `rattop`, called rsTOP or `rstop` until 2026-12-28. The
 older `../rstop` is a read-only reference; never edit it.
 
 ## Sources of truth
-- `docs/spec.md`: the full brief (German original). It wins over this summary.
+- `docs/spec.md`: the full brief, translated from German. It wins over this summary.
 - `.claude/skills/ratatui/`: Ratatui 0.30.2 reference. Load it before any TUI work.
 - `docs/ratatui-coverage.md`: which parts of the Ratatui docs have been read.
 - `docs/btop-analysis.md` (phase 1), `docs/crates.md` (phase 2).

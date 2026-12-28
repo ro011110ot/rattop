@@ -1,36 +1,52 @@
-# Auftrag: Systemmonitor in Rust mit Ratatui (btop-Alternative)
+# Brief: a system monitor in Rust with Ratatui (alternative to btop)
 
-Baue einen schnellen, klar strukturierten Systemmonitor für das Terminal. Vorbild ist btop, das Ergebnis ist aber ein eigenständiges Projekt und kein Port. Projektname ist der Name des aktuellen Ordners.
+> The original brief from December 2026, translated from German. Later decisions, such as the
+> name, unsigned local commits and phase 7 with plugins, are in `.claude/CLAUDE.md`.
 
-## Arbeitsweise
+Build a fast, clearly structured system monitor for the terminal. The model is btop, but the
+result is an independent project and not a port. The project name is the name of the current
+directory.
 
-- Arbeite die Phasen 0 bis 6 der Reihe nach ab. Am Ende jeder Phase (in Phase 5 nach 5a und 5b): kurz zusammenfassen, was fertig ist und was offen ist, dann **anhalten und auf mein OK warten**.
-- Vor meinem OK zu Phase 2 schreibst du keinen Anwendungscode.
-- Antworte im Chat auf Deutsch. Code, Kommentare, README, Programmausgaben, Skill-Dateien, `docs/` und Commit-Messages sind komplett auf Englisch.
-- Kleine, thematische Commits (Conventional Commits). Nicht pushen. Meine Commits werden mit einem Nitrokey signiert: Schlägt das Signieren fehl, sag Bescheid und umgehe es nicht.
-- `sudo`, `setcap` und Paketinstallationen führst du nicht selbst aus, sondern nennst mir den Befehl.
-- Rate keine APIs. Wenn etwas nicht im Skill steht, lies im Quelltext der verwendeten Version nach.
+## Way of working
 
-## Zielsysteme
+- Work through phases 0 to 6 in order. At the end of each phase (in phase 5 after 5a and
+  5b): briefly summarize what is done and what is open, then **stop and wait for my OK**.
+- Before my OK to phase 2, you write no application code.
+- Answer in German in the chat. Code, comments, README, program output, skill files, `docs/`
+  and commit messages are completely in English.
+- Small commits, one topic each (Conventional Commits). Do not push. My commits are signed
+  with a Nitrokey: if signing fails, tell me and do not work around it.
+- You do not run `sudo`, `setcap` or package installations yourself, but give me the command.
+- Do not guess APIs. If something is not in the skill, look it up in the source code of the
+  version used.
 
-| System | Besonderheit |
+## Target systems
+
+| System | Special features |
 |---|---|
-| ThinkPad L570, CachyOS, 32 GB RAM (Hauptsystem) | Intel HD Graphics 620 (Kaby Lake, Treiber `i915`), Akku, Monitor 3440x1440, also auch sehr breite Terminals |
-| VPS, Debian 13 | per SSH, meist keine Sensoren, keine GPU, kein Akku |
-| Mini-PC, Proxmox VE, i3-7100, 8 GB RAM | Host mit VMs und LXC-Containern |
+| ThinkPad L570, CachyOS, 32 GB RAM (main system) | Intel HD Graphics 620 (Kaby Lake, `i915` driver), battery, 3440x1440 monitor, so very wide terminals too |
+| VPS, Debian 13 | over SSH, usually no sensors, no GPU, no battery |
+| Mini PC, Proxmox VE, i3-7100, 8 GB RAM | host with VMs and LXC containers |
 
-Nur Linux. Fehlt eine Datenquelle, verschwindet der Bereich oder zeigt `n/a`. Das Programm stürzt deswegen nie ab und zeigt nie eine erfundene 0.
+Linux only. If a data source is missing, its area disappears or shows `n/a`. The program never
+crashes because of that and never shows an invented 0.
 
-## Phase 0: Ratatui-Doku lesen und als Skill speichern
+## Phase 0: read the Ratatui docs and save them as a skill
 
-1. Ermittle die aktuelle stabile Version (Stand Dezember 2026: 0.30.2, MSRV 1.88) und prüfe `rustc --version`.
-2. Lies die Doku vollständig, Einstieg: https://docs.rs/ratatui/latest/ratatui/
-   Die Startseite allein reicht nicht. Klone dafür das Repo mit dem passenden Tag (`ratatui-v0.30.2`) nach `~/.cache/<projekt>-research/` und lies die Doc-Kommentare im Quelltext, denn daraus wird docs.rs erzeugt. Dazu gehören:
-   - alle Module von `ratatui`, `ratatui-core`, `ratatui-widgets`, `ratatui-crossterm`, `ratatui-macros`
-   - alle Beispiele, `BREAKING-CHANGES.md` und `CHANGELOG.md` ab 0.28
-   - Konzepte und Rezepte von https://ratatui.rs (Repo `ratatui/ratatui-website`)
-3. Führe `docs/ratatui-coverage.md` als Checkliste aller Module und Widgets und hake nur ab, was du wirklich gelesen hast.
-4. Lege den Skill an:
+1. Find out the current stable version (as of December 2026: 0.30.2, MSRV 1.88) and check
+   `rustc --version`.
+2. Read the documentation completely, starting at
+   https://docs.rs/ratatui/latest/ratatui/
+   The start page alone is not enough. Clone the repository with the matching tag
+   (`ratatui-v0.30.2`) to `~/.cache/<project>-research/` and read the doc comments in the
+   source code, because docs.rs is generated from them. This includes:
+   - all modules of `ratatui`, `ratatui-core`, `ratatui-widgets`, `ratatui-crossterm`,
+     `ratatui-macros`
+   - all examples, `BREAKING-CHANGES.md` and `CHANGELOG.md` from 0.28 on
+   - concepts and recipes from https://ratatui.rs (repository `ratatui/ratatui-website`)
+3. Keep `docs/ratatui-coverage.md` as a checklist of all modules and widgets, and only tick
+   off what you have really read.
+4. Create the skill:
 
    ```text
    .claude/skills/ratatui/
@@ -46,60 +62,69 @@ Nur Linux. Fehlt eine Datenquelle, verschwindet der Bereich oder zeigt `n/a`. Da
        └── breaking-changes.md # outdated patterns to avoid
    ```
 
-   - `SKILL.md` braucht Frontmatter mit `name` und einer `description`, die klar sagt, wann der Skill greift.
-   - Notiere die dokumentierte Version. Fasse in eigenen Worten zusammen, statt die Doku zu kopieren.
-   - Kompiliere alle Beispiele aus dem Skill einmal in einem Wegwerf-Crate außerhalb des Projekts.
+   - `SKILL.md` needs frontmatter with `name` and a `description` that clearly says when the
+     skill applies.
+   - Note the documented version. Summarize in your own words instead of copying the docs.
+   - Compile all examples of the skill once in a throwaway crate outside of the project.
 
-**Fertig, wenn** die Checkliste vollständig ist und alle Beispiele kompilieren.
+**Done when** the checklist is complete and all examples compile.
 
-## Phase 1: btop analysieren
+## Phase 1: analyze btop
 
-Klone https://github.com/aristocratos/btop in denselben Cache-Ordner und notiere den Commit. Lies vor allem:
+Clone https://github.com/aristocratos/btop into the same cache directory and note the commit.
+Read above all:
 
-- `src/btop.cpp` (Hauptschleife, Runner-Thread), `src/btop_shared.hpp` (Datenmodelle)
-- `src/linux/btop_collect.cpp` (alle Datenquellen)
-- `src/linux/intel_gpu_top/` (Intel-GPU über die i915-PMU)
-- `src/btop_draw.cpp`, `src/btop_theme.cpp`, `src/btop_input.cpp`, `src/btop_menu.cpp`, `src/btop_config.cpp`
-- `themes/*.theme`, `CHANGELOG.md` und die offenen Issues mit den meisten Reaktionen
+- `src/btop.cpp` (main loop, runner thread), `src/btop_shared.hpp` (data models)
+- `src/linux/btop_collect.cpp` (all data sources)
+- `src/linux/intel_gpu_top/` (Intel GPU through the i915 PMU)
+- `src/btop_draw.cpp`, `src/btop_theme.cpp`, `src/btop_input.cpp`, `src/btop_menu.cpp`,
+  `src/btop_config.cpp`
+- `themes/*.theme`, `CHANGELOG.md` and the open issues with the most reactions
 
-Schreibe `docs/btop-analysis.md` mit:
+Write `docs/btop-analysis.md` with:
 
-- Tabelle: Messwert → Datei oder API → Berechnung → nötige Rechte
-- Architektur, Threads und Zeichenstrategie
-- vollständige Feature- und Tastenliste
-- Schwachstellen und häufige Wünsche aus den Issues, die wir besser lösen können
+- a table: metric → file or API → calculation → required rights
+- architecture, threads and drawing strategy
+- a complete list of features and keys
+- weaknesses and frequent wishes from the issues that we can solve better
 
-btop steht unter Apache-2.0. Übernimm Konzepte, aber übersetze keinen Code Zeile für Zeile. Werden Teile übernommen (z. B. Theme-Dateien), gehören Lizenz und Quelle dazu.
+btop is licensed under Apache-2.0. Take over concepts, but do not translate code line by line.
+If parts are taken over (such as theme files), their license and source belong with them.
 
-## Phase 2: Crates auswählen und Architektur festlegen
+## Phase 2: choose the crates and define the architecture
 
 ### Crates
 
-Prüfe jeden Kandidaten auf aktuelle Version, letzte Veröffentlichung, Lizenz, MSRV, Abhängigkeiten und Kosten pro Messung. Begründe die Wahl in `docs/crates.md`, auch die Ablehnungen.
+Check every candidate for its current version, last release, license, MSRV, dependencies and
+cost per measurement. Give the reasons for the choice in `docs/crates.md`, including the
+rejections.
 
-| Bereich | Kandidaten | Hinweis |
+| Area | Candidates | Note |
 |---|---|---|
-| TUI | `ratatui`, `crossterm` | crossterm über Ratatui beziehen, damit nur eine Version im Baum liegt |
-| CPU, RAM, Prozesse, Netz, Disk, PSI | `procfs` gegen `sysinfo` | Tendenz `procfs` (Linux-only, mehr Details); beide messen, nicht beide einbauen |
-| Sensoren | hwmon direkt aus `/sys/class/hwmon` | `lm-sensors` nur bei echtem Mehrwert |
-| GPU NVIDIA | `nvml-wrapper` | lädt die Bibliothek zur Laufzeit, Cargo-Feature |
-| GPU AMD | `amdgpu-sysfs`, `libamdgpu_top` oder sysfs direkt | Lizenzen beachten: `amdgpu-sysfs` ist LGPL-3.0 |
-| GPU Intel | sysfs, DRM-`fdinfo`, i915-PMU über `perf_event_open` | siehe unten |
-| Akku | sysfs direkt oder `starship-battery` | |
-| Syscalls, Signale | `rustix` oder `nix` | nur eines davon |
-| CLI, Config, Fehler, Logs | `clap`, `serde` + `toml`, `color-eyre`, `tracing` | Logs in eine Datei, nie ins TUI |
-| Tests, Benchmarks | `insta`, `criterion` | |
+| TUI | `ratatui`, `crossterm` | get crossterm through Ratatui, so that only one version is in the tree |
+| CPU, RAM, processes, network, disk, PSI | `procfs` versus `sysinfo` | leaning towards `procfs` (Linux only, more details); measure both, do not build in both |
+| Sensors | hwmon directly from `/sys/class/hwmon` | `lm-sensors` only with a real benefit |
+| NVIDIA GPU | `nvml-wrapper` | loads the library at run time, Cargo feature |
+| AMD GPU | `amdgpu-sysfs`, `libamdgpu_top` or sysfs directly | mind the licenses: `amdgpu-sysfs` is LGPL-3.0 |
+| Intel GPU | sysfs, DRM `fdinfo`, i915 PMU through `perf_event_open` | see below |
+| Battery | sysfs directly or `starship-battery` | |
+| System calls, signals | `rustix` or `nix` | only one of them |
+| CLI, config, errors, logs | `clap`, `serde` + `toml`, `color-eyre`, `tracing` | logs go to a file, never to the TUI |
+| Tests, benchmarks | `insta`, `criterion` | |
 
-### Intel-GPU (auf meinem Laptop der wichtigste Fall)
+### Intel GPU (the most important case on my laptop)
 
-- Ohne Rechte: Takt aus sysfs, Auslastung meiner eigenen Prozesse über `/proc/<pid>/fdinfo` (`drm-engine-*`).
-- Mit `cap_perfmon`: Gesamtauslastung pro Engine (Render, Video, Blitter) über die i915-PMU.
-- Eine iGPU hat kein eigenes VRAM und meist keinen eigenen Temperatursensor. Zeige das ehrlich an, statt Werte zu erfinden.
-- Die Oberfläche zeigt, welche Quelle aktiv ist, und nennt einen Hinweis, wenn mit `setcap` mehr möglich wäre.
+- Without rights: clock from sysfs, usage by my own processes through
+  `/proc/<pid>/fdinfo` (`drm-engine-*`).
+- With `cap_perfmon`: total usage per engine (render, video, blitter) through the i915 PMU.
+- An integrated GPU has no VRAM of its own and usually no temperature sensor of its own. Show
+  that honestly instead of inventing values.
+- The interface shows which source is active and gives a hint if `setcap` would make more
+  possible.
 
-### Architektur
+### Architecture
 
-Datenerfassung, Zustand und Darstellung sind strikt getrennt:
+Data collection, state and display are strictly separate:
 
 ```text
 src/
@@ -114,91 +139,123 @@ src/
 └── input/         # key and mouse mapping -> actions
 ```
 
-- Collector laufen außerhalb des UI-Threads und schicken Snapshots über einen begrenzten Kanal. Eine hängende Quelle (z. B. ein totes NFS-Mount) darf die Oberfläche nicht blockieren.
-- Jeder Collector bekommt seinen Wurzelpfad (`/proc`, `/sys`) übergeben, damit Tests mit Fixtures laufen.
-- Raten werden aus der tatsächlich vergangenen Zeit berechnet, nicht aus dem eingestellten Intervall. Zählerüberläufe, Suspend und verschwundene Geräte abfangen.
-- Prozesse über PID **und** Startzeit identifizieren, damit nie ein wiederverwendeter PID ein Signal bekommt.
-- Kein `unwrap()` oder `expect()` außerhalb von Tests. `unsafe` nur gekapselt und mit `// SAFETY:`-Kommentar.
-- Der Verlauf für das Zurückspulen (10 Minuten, Phase 5) wird schon jetzt eingeplant: Panels zeichnen immer aus einem übergebenen Snapshot und nie aus Live-Daten. Schätze den Speicherbedarf in Phase 2 ab.
-- Kein async, solange kein klarer Grund dafür dokumentiert ist.
+- Collectors run outside of the UI thread and send snapshots over a bounded channel. A hung
+  source (such as a dead NFS mount) must not block the interface.
+- Every collector is given its root path (`/proc`, `/sys`), so that tests run with fixtures.
+- Rates are calculated from the time that has really passed, not from the configured interval.
+  Handle counter overflows, suspend and vanished devices.
+- Identify processes by PID **and** start time, so that a reused PID never gets a signal.
+- No `unwrap()` or `expect()` outside of tests. `unsafe` only encapsulated and with a
+  `// SAFETY:` comment.
+- The history for rewinding (10 minutes, phase 5) is planned for now already: panels always
+  draw from a snapshot passed to them and never from live data. Estimate the memory it needs
+  in phase 2.
+- No async as long as no clear reason for it is documented.
 
-Lege mir am Ende dieser Phase vor: Crate-Tabelle, Modulplan und ein ASCII-Layout für 80x24, 120x40 und ein Ultrawide-Terminal mit etwa 400 Spalten.
+At the end of this phase, present to me: the crate table, the module plan and an ASCII layout
+for 80x24, 120x40 and an ultrawide terminal with about 400 columns.
 
 ## Phase 3: MVP
 
-- Panels: CPU (gesamt und pro Kern, Takt, Load, Temperatur), RAM und Swap, Disks (Belegung, Lesen/Schreiben, Auslastung), Netzwerk (Down/Up pro Interface), GPU, Prozesse
-- Verlaufsgraphen mit Braille-Zeichen, Rückfall auf Blockzeichen
-- Prozessliste: sortieren, filtern, scrollen, Baumansicht, Signal senden (immer mit Bestätigung und Anzeige von Name und PID)
-- Vim-Tasten, Pfeiltasten, Maus, Hilfe mit `?`
-- Terminal wird bei Ende, Fehler, Panic, SIGTERM und Ctrl-Z/`fg` sauber wiederhergestellt
+- Panels: CPU (total and per core, clock, load, temperature), RAM and swap, disks (space,
+  read/write, usage), network (down/up per interface), GPU, processes
+- History graphs with braille characters, with block characters as a fallback
+- Process list: sort, filter, scroll, tree view, send a signal (always with a confirmation
+  that shows name and PID)
+- Vim keys, arrow keys, mouse, help with `?`
+- The terminal is restored cleanly on exit, error, panic, SIGTERM and Ctrl-Z/`fg`
 
-### Farben nach Auslastung
+### Colors by usage
 
-CPU, RAM, Swap, GPU, Temperatur, Disk-I/O und Netzwerk ändern ihre Farbe stufenlos. Alle nutzen **eine** gemeinsame Funktion: Prozentwert → Farbe.
+CPU, RAM, swap, GPU, temperature, disk I/O and network change their color continuously. They
+all use **one** shared function: percentage → color.
 
-| Prozent | Farbe |
+| Percent | Color |
 |---|---|
-| 0 | Grün |
-| 50 | Gelb |
-| 75 | Orange |
-| 90 und mehr | Rot |
+| 0 | green |
+| 50 | yellow |
+| 75 | orange |
+| 90 and more | red |
 
-Nicht jeder Wert ist von sich aus ein Prozentwert. So wird umgerechnet:
+Not every value is a percentage by itself. This is how they are converted:
 
-- **RAM**: `(MemTotal - MemAvailable) / MemTotal`, damit Cache nicht als belegt zählt.
-- **Temperatur**: zwischen 30 °C und dem kritischen Wert des Sensors (`temp*_crit`, sonst `temp*_max`, sonst 95 °C, konfigurierbar).
-- **Disk-I/O**: Anteil der Zeit, in der das Gerät beschäftigt war (`io_ticks`), nicht MB/s. Bei NVMe steht in der Hilfe, dass 100 % nicht voll ausgelastet bedeutet.
-- **Netzwerk**: Anteil an der Link-Geschwindigkeit aus `/sys/class/net/*/speed`. Fehlt sie (WLAN, VPN), gilt ein Wert aus der Config, sonst der gleitende Spitzenwert.
+- **RAM**: `(MemTotal - MemAvailable) / MemTotal`, so that cache does not count as used.
+- **Temperature**: between 30 °C and the critical value of the sensor (`temp*_crit`, else
+  `temp*_max`, else 95 °C, configurable).
+- **Disk I/O**: share of the time in which the device was busy (`io_ticks`), not MB/s. The
+  help says that 100 % does not mean fully loaded with NVMe.
+- **Network**: share of the link speed from `/sys/class/net/*/speed`. If that is missing
+  (Wi-Fi, VPN), a value from the config applies, else the moving peak value.
 
-Schwellen und Farben sind pro Messwert konfigurierbar. Truecolor, 256 Farben, 16 Farben und `NO_COLOR` werden unterstützt. Farbe ist nie die einzige Information: Der Zahlenwert steht immer daneben.
+Thresholds and colors can be configured per metric. Truecolor, 256 colors, 16 colors and
+`NO_COLOR` are supported. Color is never the only information: the number is always next to
+it.
 
-## Phase 4: Funktionen auf dem Niveau von btop
+## Phase 4: features on the level of btop
 
-- Config unter `$XDG_CONFIG_HOME/<projekt>/config.toml`, kommentierte Vorlage per `--default-config`, verständliche Fehlermeldung mit Zeilennummer
-- btop-Themes (`.theme`) direkt laden, dazu ein eigenes Standard-Theme
-- Layout-Presets und ein- und ausblendbare Panels, Optionsmenü im Programm
-- CPU-Leistung in Watt (RAPL), Akku, Lüfter, Uptime
-- Prozessdetails, einem Prozess folgen, Anzeige pausieren
-- Einstellbares Intervall
+- Config at `$XDG_CONFIG_HOME/<project>/config.toml`, commented template with
+  `--default-config`, understandable error messages with a line number
+- Load btop themes (`.theme`) directly, plus a default theme of our own
+- Layout presets and panels that can be shown and hidden, options menu in the program
+- CPU power in watts (RAPL), battery, fans, uptime
+- Process details, follow a process, pause the display
+- Adjustable interval
 
-## Phase 5: Mehr als btop
+## Phase 5: more than btop
 
-Alle Punkte sind fest eingeplant. Setze sie in dieser Reihenfolge um, jeden als eigenen Commit mit Tests. Halte nach 5a und nach 5b an und warte auf mein OK.
+All points are firmly planned. Implement them in this order, each as its own commit with
+tests. Stop after 5a and after 5b and wait for my OK.
 
-### 5a: Analyse
+### 5a: analysis
 
-1. **PSI** (`/proc/pressure`): zeigt, ob CPU, RAM oder I/O gerade wirklich bremst
-2. **Pro Prozess**: Disk-I/O und GPU-Nutzung als sortierbare Spalten
-3. **Gruppierung** nach cgroup: systemd-Unit, LXC, Docker, Proxmox-VM, mit Summen pro Gruppe. Die Zuordnung kommt aus `/proc/<pid>/cgroup` und funktioniert auch ohne Zugriff auf den Docker-Socket.
-4. **Zurückspulen über 10 Minuten**:
-   - Alle Panels zeigen den Stand des gewählten Zeitpunkts, auch die Prozessliste.
-   - Tasten für 1 s, 10 s und 1 min vor und zurück sowie zurück zu Live. Dazu eine Zeitleiste, die CPU-Spitzen und Alarme markiert.
-   - Während des Zurückspulens läuft die Erfassung weiter. Ein deutlicher Hinweis zeigt, dass die Ansicht nicht live ist und wie alt sie ist.
-   - Gespeichert wird höchstens ein Stand pro Sekunde, auch bei kürzerem Intervall. Die 10 Minuten gelten also immer. Dauer konfigurierbar, Standard `history_minutes = 10`.
-   - Pro Stand: alle Gesamtwerte plus die Vereinigung der Top 20 Prozesse nach CPU, RAM, Disk-I/O und GPU. Die Oberfläche sagt, dass die Prozessliste in der Vergangenheit gekürzt ist.
-   - Nur im RAM, nichts auf der Platte. Namen und Befehlszeilen nur einmal speichern und referenzieren.
-   - Signale und Prioritätsänderungen sind in der Vergangenheit gesperrt.
+1. **PSI** (`/proc/pressure`): shows whether CPU, RAM or I/O is really slowing things down
+2. **Per process**: disk I/O and GPU usage as sortable columns
+3. **Grouping** by cgroup: systemd unit, LXC, Docker, Proxmox VM, with sums per group. The
+   assignment comes from `/proc/<pid>/cgroup` and also works without access to the Docker
+   socket.
+4. **Rewinding over 10 minutes**:
+   - All panels show the state at the chosen moment, including the process list.
+   - Keys for 1 s, 10 s and 1 min back and forward, and back to live. In addition, a timeline
+     that marks CPU peaks and alarms.
+   - Collection goes on during rewinding. A clear note shows that the view is not live and
+     how old it is.
+   - At most one state per second is stored, even with a shorter interval. So the 10 minutes
+     always hold. The duration is configurable, default `history_minutes = 10`.
+   - Per state: all totals plus the union of the top 20 processes by CPU, RAM, disk I/O and
+     GPU. The interface says that the process list is shortened in the past.
+   - Only in RAM, nothing on disk. Store names and command lines only once and refer to them.
+   - Signals and priority changes are blocked in the past.
 
-### 5b: Steuerung und Export
+### 5b: control and export
 
-5. **Alarme**: Schwellwert länger als X Sekunden überschritten → Markierung im UI und auf der Zeitleiste, optional Desktop-Benachrichtigung. Mit Hysterese, damit nichts flackert.
-6. **Prozesssteuerung**: einfrieren und fortsetzen, `nice` und `ionice` ändern, mit Bestätigung
-7. **CPU-Drosselung**: Throttling-Ereignisse und Governor anzeigen
-8. **Headless-Modus**: `--once --json` für Skripte, mit Versionsnummer im Schema
-9. **Prometheus-Endpunkt** für Grafana: standardmäßig aus, nur auf `127.0.0.1`, Adresse konfigurierbar. Befehlszeilen werden nie exportiert, weil darin Passwörter stehen können.
+5. **Alarms**: threshold exceeded for longer than X seconds → mark in the UI and on the
+   timeline, optionally a desktop notification. With hysteresis, so that nothing flickers.
+6. **Process control**: freeze and continue, change `nice` and `ionice`, with confirmation
+7. **CPU throttling**: show throttling events and the governor
+8. **Headless mode**: `--once --json` for scripts, with a version number in the schema
+9. **Prometheus endpoint** for Grafana: off by default, only on `127.0.0.1`, address
+   configurable. Command lines are never exported, because they can contain passwords.
 
-Nicht Teil des Projekts: Windows, macOS, Plugin-System, Fernzugriff auf andere Hosts.
+Not part of the project: Windows, macOS, a plugin system, remote access to other hosts.
 
-## Phase 6: Qualität und Auslieferung
+## Phase 6: quality and delivery
 
-- `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` und `cargo test` laufen ohne Fehler, ebenso `cargo deny check`
-- Unit-Tests mit Fixtures aus `/proc` und `/sys`, auch für fehlende, leere und kaputte Dateien. Fixtures enthalten keine Hostnamen, IPs, Seriennummern oder Benutzernamen.
-- Snapshot-Tests mit `TestBackend` für alle drei Layoutgrößen
-- Ziele auf dem ThinkPad bei 1 s Intervall: unter 1 % CPU-Gesamtlast, unter 30 MB RSS (mit vollem 10-Minuten-Verlauf unter 50 MB), Start unter 200 ms. Miss gegen btop unter gleichen Bedingungen und berichte die echten Zahlen, auch wenn ein Ziel verfehlt wird.
-- Statischer musl-Build ohne NVIDIA für Debian und Proxmox, damit die glibc-Version keine Rolle spielt
-- README mit Installation, Tasten, Config und dem `setcap`-Befehl samt Erklärung, was die Rechte erlauben
-- Shell-Completions, Manpage, CI für GitHub und ein PKGBUILD
+- `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` and
+  `cargo test` run without errors, and so does `cargo deny check`
+- Unit tests with fixtures from `/proc` and `/sys`, also for missing, empty and broken files.
+  Fixtures contain no host names, IPs, serial numbers or user names.
+- Snapshot tests with `TestBackend` for all three layout sizes
+- Goals on the ThinkPad at a 1 s interval: under 1 % total CPU load, under 30 MB RSS (under
+  50 MB with the full 10 minute history), start in under 200 ms. Measure against btop under
+  the same conditions and report the real numbers, even if a goal is missed.
+- Static musl build without NVIDIA for Debian and Proxmox, so that the glibc version does not
+  matter
+- README with installation, keys, config and the `setcap` command, including an explanation of
+  what the rights allow
+- Shell completions, man page, CI for GitHub and a PKGBUILD
 
 ## Start
 
-Lege zuerst eine `CLAUDE.md` mit den dauerhaften Regeln aus diesem Auftrag an (unter 80 Zeilen, mit Verweis auf den Skill und `docs/`) und speichere diesen Auftrag als `docs/spec.md`. Beginne danach mit Phase 0.
+First create a `CLAUDE.md` with the permanent rules from this brief (under 80 lines, with a
+reference to the skill and `docs/`) and save this brief as `docs/spec.md`. Then begin with
+phase 0.
