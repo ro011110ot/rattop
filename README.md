@@ -85,8 +85,18 @@ makepkg -si
 <details>
 <summary><b>Debian, Proxmox and other servers</b></summary>
 
-A static program does not depend on the glibc version of the server. Build it once in a
-clone of this repository and copy this one file. NVIDIA is not supported in it.
+Every [release](https://github.com/ro011110ot/rattop/releases) has a finished program for
+x86-64. It is static, so it does not depend on the glibc version of the server. NVIDIA is
+not supported in it.
+
+```bash
+url=https://github.com/ro011110ot/rattop/releases/latest/download/rattop-x86_64-linux.tar.gz
+curl -fLO "$url" -fLO "$url.sha256"
+sha256sum -c rattop-x86_64-linux.tar.gz.sha256 && tar xzf rattop-x86_64-linux.tar.gz
+./rattop/rattop
+```
+
+Or build it yourself in a clone of this repository and copy this one file:
 
 ```bash
 rustup target add x86_64-unknown-linux-musl
