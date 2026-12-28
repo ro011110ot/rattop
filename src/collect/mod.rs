@@ -12,6 +12,7 @@ mod mounts;
 mod network;
 mod pace;
 mod perf;
+mod plugin;
 mod power;
 mod pressure;
 mod process;
@@ -33,14 +34,15 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::model::{
-    Battery, Cpu, Disk, Filesystem, Gpu, Interface, Memory, Pressure, Process, ProcessDetails,
-    Sample, Sensors, Snapshot, Tcp,
+    Battery, Cpu, Disk, Filesystem, Gpu, Interface, Memory, Plugin, Pressure, Process,
+    ProcessDetails, Sample, Sensors, Snapshot, Tcp,
 };
 use rate::Now;
 
 pub use containers::default_sockets;
 pub use details::Watched;
 pub use pace::Pace;
+pub use plugin::{PluginCommand, Plugins};
 
 /// Where the system is read from. Tests point this at a directory with fixtures.
 #[derive(Clone, Debug)]
@@ -52,6 +54,8 @@ pub struct Roots {
     pub share: PathBuf,
     /// Docker and Podman are asked for the names of containers. Empty by default.
     pub sockets: Vec<PathBuf>,
+    /// Programs of the user.
+    pub plugins: Vec<PluginCommand>,
 }
 
 impl Default for Roots {
@@ -62,6 +66,7 @@ impl Default for Roots {
             etc: "/etc".into(),
             share: "/usr/share".into(),
             sockets: Vec::new(),
+            plugins: Vec::new(),
         }
     }
 }
@@ -96,6 +101,7 @@ pub enum Update {
     },
     Gpus(Sample<Vec<Gpu>>),
     Filesystems(Sample<Vec<Filesystem>>),
+    Plugin(Plugin),
     /// The collector crashed and will send nothing more.
     Failed(Source),
 }
@@ -127,6 +133,7 @@ impl Update {
             }
             Self::Gpus(gpus) => snapshot.gpus = gpus,
             Self::Filesystems(filesystems) => snapshot.filesystems = filesystems,
+            Self::Plugin(plugin) => snapshot.set_plugin(plugin),
             Self::Failed(source) => fail(snapshot, source),
         }
     }
@@ -135,7 +142,7 @@ impl Update {
         match self {
             Self::System { .. } => Some(Source::System),
             Self::Processes(_) => Some(Source::Processes),
-            Self::Details(_) => None,
+            Self::Details(_) | Self::Plugin(_) => None,
             Self::Sensors { .. } => Some(Source::Sensors),
             Self::Gpus(_) => Some(Source::Gpus),
             Self::Filesystems(_) => Some(Source::Filesystems),
@@ -173,13 +180,14 @@ trait Collector {
 }
 
 /// Starts all collectors. `wrap` turns an update into the message type of the main loop.
+/// The plugins end when the result is dropped.
 pub fn start<M: Send + 'static>(
     roots: &Roots,
     pace: &Pace,
     watched: &Watched,
     sender: &SyncSender<M>,
     wrap: fn(Update) -> M,
-) -> std::io::Result<()> {
+) -> std::io::Result<Plugins> {
     let normal = |interval| interval;
     let slow = |interval: Duration| interval.max(Duration::from_secs(1));
     let start = Start {
@@ -201,6 +209,11 @@ pub fn start<M: Send + 'static>(
         |_| Duration::from_secs(5),
         |roots| mounts::MountCollector::new(&roots),
     )?;
+    let to_plugins = sender.clone();
+    // They wait if the UI is behind, because some have news only once in a while.
+    let plugins = plugin::start(&roots.plugins, move |plugin| {
+        to_plugins.send(wrap(Update::Plugin(plugin))).is_ok()
+    })?;
     let (proc, pace) = (roots.proc.clone(), pace.clone());
     let (watched, sender) = (watched.clone(), sender.clone());
     let send = move |details| {
@@ -210,7 +223,7 @@ pub fn start<M: Send + 'static>(
     thread::Builder::new()
         .name("details".into())
         .spawn(move || details::watch(&proc, &pace, &watched, send))?;
-    Ok(())
+    Ok(plugins)
 }
 
 struct Start<'a, M> {

@@ -6,7 +6,7 @@ use ratatui::style::Color;
 
 use super::*;
 use crate::app::{Action, Effect, SortKey};
-use crate::collect::{Source, Update};
+use crate::collect::{PluginCommand, Source, Update};
 use crate::config::Config;
 use crate::model::*;
 use crate::theme::{Depth, Gradients, Palette};
@@ -253,13 +253,19 @@ fn gpu() -> Gpu {
 }
 
 fn new_app(host: &str) -> App {
-    let config = Config::default();
+    new_app_with(host, Config::default())
+}
+
+fn new_app_with(host: &str, config: Config) -> App {
     let settings = config.settings.clone();
     App::new(host.into(), config, settings, vec!["default".into()])
 }
 
 fn app(now: Instant) -> App {
-    let mut app = new_app("testhost");
+    filled(new_app("testhost"), now)
+}
+
+fn filled(mut app: App, now: Instant) -> App {
     let warm = |celsius| Temperature {
         celsius,
         critical: Some(100.0),
@@ -510,8 +516,8 @@ fn rewind() {
 #[test]
 fn hidden_panels_leave_no_hole_and_no_panic() {
     let now = Instant::now();
-    for hidden in 0..63_usize {
-        let mut app = app(now);
+    for hidden in 0..127_usize {
+        let mut app = with_plugins(now);
         for (bit, panel) in Panel::ALL.into_iter().enumerate() {
             if hidden & (1 << bit) != 0 {
                 app.update(Action::TogglePanel(panel), now);
@@ -528,7 +534,13 @@ fn hidden_panels_leave_no_hole_and_no_panic() {
             ];
             let used: u32 = panels.iter().flatten().map(|area| area.area()).sum();
             let body = u32::from(width) * u32::from(height.saturating_sub(2));
-            let text = format!("hidden {hidden:06b} at {width}x{height}");
+            let used = used
+                + areas
+                    .plugins
+                    .iter()
+                    .map(|(_, area)| area.area())
+                    .sum::<u32>();
+            let text = format!("hidden {hidden:07b} at {width}x{height}");
             assert_eq!(used + areas.processes.area(), body, "{text}");
             render(&mut app, width, height, Depth::TrueColor, now);
         }
@@ -603,7 +615,7 @@ fn without_color_there_is_none() {
 #[test]
 fn no_size_leads_to_a_panic() {
     let now = Instant::now();
-    let mut full = app(now);
+    let mut full = with_plugins(now);
     let mut empty = new_app("");
     let heights = [1, 2, 3, 5, 8, 9, 10, 13, 14, 16, 20, 24, 31, 32, 45];
     let widths = [
@@ -737,4 +749,119 @@ fn throttling_shows_for_a_minute() {
     assert!(at(2, 23).contains("THROTTLED 3x/min"));
     assert!(at(50, 23).contains("THROTTLED 3x/min"));
     assert!(!at(90, 23).contains("THROTTLED"));
+}
+
+fn plugin(index: usize, name: &str, rows: Vec<PluginRow>, now: Instant) -> Update {
+    let report = PluginReport { title: None, rows };
+    Update::Plugin(Plugin {
+        index,
+        name: name.into(),
+        report: Sample::new(now, Some(report)),
+        error: None,
+        fresh: Some(Duration::from_secs(120)),
+    })
+}
+
+fn failed_plugin(index: usize, error: &str) -> Update {
+    Update::Plugin(Plugin {
+        index,
+        name: "broken".into(),
+        report: Sample::Unavailable,
+        error: Some(error.into()),
+        fresh: None,
+    })
+}
+
+/// Three plugins: a table, a graph and one that does not work.
+fn with_plugins(now: Instant) -> App {
+    let mut config = Config::default();
+    config.plugins = vec![PluginCommand {
+        name: "backup".into(),
+        command: vec!["/bin/true".into()],
+        interval: None,
+    }];
+    let row = |label: &str| PluginRow {
+        label: label.into(),
+        ..PluginRow::default()
+    };
+    let backup = vec![
+        PluginRow {
+            text: Some("2 h ago".into()),
+            state: Some(PluginState::Ok),
+            ..row("last run")
+        },
+        PluginRow {
+            value: Some(Some(412.5)),
+            unit: Some("GB".into()),
+            percent: Some(82.5),
+            state: Some(PluginState::Warn),
+            ..row("space")
+        },
+        PluginRow {
+            value: Some(Some(7.0)),
+            unit: Some("GB".into()),
+            percent: Some(7.0),
+            ..row("日本語")
+        },
+        PluginRow {
+            value: Some(None),
+            ..row("nas")
+        },
+    ];
+    let mut app = filled(new_app_with("testhost", config), now);
+    app.apply(plugin(0, "backup", backup, now));
+    for step in 0..60_u32 {
+        let latency = PluginRow {
+            value: Some((step % 9 != 0).then(|| f64::from(step % 7) * 3.5)),
+            unit: Some("ms".into()),
+            graph: true,
+            ..row("latency")
+        };
+        app.apply(plugin(1, "ping", vec![latency], now));
+        app.apply(system(step as usize, now));
+    }
+    app.apply(failed_plugin(2, "exit status: 1: cannot reach the server"));
+    app
+}
+
+#[test]
+fn plugins() {
+    let now = Instant::now();
+    let mut app = with_plugins(now);
+    insta::assert_snapshot!(text(&mut app, 120, 50, now));
+    insta::assert_snapshot!(text(&mut app, 80, 24, now));
+    app.update(Action::Preset(-1), now);
+    insta::assert_snapshot!(text(&mut app, 120, 50, now));
+    app.update(Action::TogglePanel(Panel::Plugins), now);
+    let screen = text(&mut app, 120, 50, now);
+    assert!(!screen.contains("backup") && !screen.contains("ping"));
+}
+
+#[test]
+fn plugins_get_old_and_do_not_fit() {
+    let now = Instant::now();
+    let mut app = with_plugins(now);
+    let later = now + Duration::from_secs(130);
+    let screen = text(&mut app, 120, 50, later);
+    let backup = screen.lines().find(|line| line.contains(" backup "));
+    assert!(backup.unwrap().contains("130 s old"));
+    let rows = (0..50).map(|number| PluginRow {
+        label: number.to_string(),
+        state: Some(PluginState::Bad),
+        ..PluginRow::default()
+    });
+    app.apply(plugin(0, "backup", rows.collect(), now));
+    assert!(text(&mut app, 300, 50, now).contains(" rows ╮"));
+}
+
+#[test]
+fn without_plugins_key_7_only_explains() {
+    let now = Instant::now();
+    let mut app = app(now);
+    app.update(Action::TogglePanel(Panel::Plugins), now);
+    assert!(text(&mut app, 120, 40, now).contains("There are no plugins"));
+    for panel in [1, 2, 3, 4, 5, 0].map(|index| Panel::ALL[index]) {
+        app.update(Action::TogglePanel(panel), now);
+    }
+    assert!(app.shows(Panel::Cpu), "the last one stays");
 }

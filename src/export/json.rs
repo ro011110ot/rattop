@@ -7,7 +7,7 @@ use anyhow::Result;
 use serde::Serialize;
 
 use crate::app::group_totals;
-use crate::model::{BatteryState, Snapshot, Stall};
+use crate::model::{BatteryState, Sample, Snapshot, Stall};
 
 /// Grows when a field disappears or changes its meaning. New fields can come at any time.
 const SCHEMA_VERSION: u32 = 1;
@@ -31,6 +31,7 @@ struct Report<'a> {
     gpus: Option<Vec<Gpu<'a>>>,
     groups: Option<Vec<Group>>,
     processes: Option<Vec<Process<'a>>>,
+    plugins: Vec<Plugin<'a>>,
 }
 
 #[derive(Serialize)]
@@ -192,6 +193,25 @@ struct Process<'a> {
     gpu_percent: Option<f64>,
 }
 
+#[derive(Serialize)]
+struct Plugin<'a> {
+    name: &'a str,
+    title: Option<&'a str>,
+    error: Option<&'a str>,
+    /// The same fields as in the output of the plugin.
+    rows: Option<Vec<PluginRow<'a>>>,
+}
+
+#[derive(Serialize)]
+struct PluginRow<'a> {
+    label: &'a str,
+    value: Option<f64>,
+    unit: Option<&'a str>,
+    text: Option<&'a str>,
+    percent: Option<f64>,
+    state: Option<&'static str>,
+}
+
 /// One line of JSON.
 pub fn json(snapshot: &Snapshot, host: &str, interval: Duration) -> Result<String> {
     let time = SystemTime::now().duration_since(UNIX_EPOCH);
@@ -287,6 +307,7 @@ pub fn json(snapshot: &Snapshot, host: &str, interval: Duration) -> Result<Strin
             disk_bytes_per_second: process.io.map(round),
             gpu_percent: process.gpu.map(round),
         }),
+        plugins: snapshot.plugins.iter().map(plugin).collect(),
     };
     Ok(serde_json::to_string(&report)?)
 }
@@ -361,6 +382,26 @@ fn memory(snapshot: &Snapshot) -> Option<Memory> {
     })
 }
 
+fn plugin(plugin: &crate::model::Plugin) -> Plugin<'_> {
+    let report = plugin.report.get();
+    Plugin {
+        name: &plugin.name,
+        title: report.and_then(|report| report.title.as_deref()),
+        error: match &plugin.report {
+            Sample::Pending => Some("no answer in time"),
+            _ => plugin.error.as_deref(),
+        },
+        rows: list(report.map(|report| &report.rows), |row| PluginRow {
+            label: &row.label,
+            value: row.value.flatten(),
+            unit: row.unit.as_deref(),
+            text: row.text.as_deref(),
+            percent: row.percent,
+            state: row.state.map(|state| state.label()),
+        }),
+    }
+}
+
 fn groups(processes: &[crate::model::Process]) -> Vec<Group> {
     let rows = group_totals(processes).into_iter();
     rows.map(|row| Group {
@@ -383,7 +424,6 @@ mod tests {
 
     use super::*;
     use crate::app::test_process;
-    use crate::model::Sample;
 
     fn parse(snapshot: &Snapshot) -> Value {
         let text = json(snapshot, "host", Duration::from_secs(1)).unwrap();

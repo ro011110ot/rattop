@@ -3,6 +3,7 @@ pub mod disks;
 pub mod gpu;
 pub mod memory;
 pub mod network;
+pub mod plugin;
 pub mod processes;
 
 use ratatui::buffer::Buffer;

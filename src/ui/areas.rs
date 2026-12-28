@@ -18,6 +18,8 @@ pub struct Areas {
     pub disks: Option<Rect>,
     pub network: Option<Rect>,
     pub gpu: Option<Rect>,
+    /// Position in the snapshot, and place on the screen.
+    pub plugins: Vec<(usize, Rect)>,
     pub processes: Rect,
     /// No border around the process list, because there is no space.
     pub bare: bool,
@@ -103,13 +105,21 @@ impl Areas {
         let first = panels.into_iter().find(|(panel, _)| visible(app, *panel));
         if let Some((_, area)) = first {
             *area = Some(body);
+        } else if visible(app, Panel::Plugins) {
+            self.plugins = vec![(0, body)];
         }
     }
 
     fn normal(&mut self, body: Rect, app: &App, compact: bool) {
         let snapshot = &app.snapshot;
         let list = app.shows(Panel::Processes);
-        let side = [Panel::Memory, Panel::Disks, Panel::Network, Panel::Gpu];
+        let side = [
+            Panel::Memory,
+            Panel::Disks,
+            Panel::Network,
+            Panel::Gpu,
+            Panel::Plugins,
+        ];
         let has_side = side.iter().any(|panel| visible(app, *panel));
         let mut rest = body;
         if visible(app, Panel::Cpu) && !list && !has_side {
@@ -129,9 +139,9 @@ impl Areas {
         }
         if !list {
             let left = [Panel::Memory, Panel::Disks];
-            let right = [Panel::Network, Panel::Gpu];
-            let used = |panels: [Panel; 2]| panels.iter().any(|panel| visible(app, *panel));
-            let width = match (used(left), used(right)) {
+            let right = [Panel::Network, Panel::Gpu, Panel::Plugins];
+            let used = |panels: &[Panel]| panels.iter().any(|panel| visible(app, *panel));
+            let width = match (used(&left), used(&right)) {
                 (true, true) => rest.width / 2,
                 (true, false) => rest.width,
                 _ => 0,
@@ -139,7 +149,7 @@ impl Areas {
             let [left, right] = split_x(rest, width);
             let [memory, disks, network, gpu] = side_wants(app, compact, true, false);
             [self.memory, self.disks] = stack(left, [memory, disks]);
-            [self.network, self.gpu] = stack(right, [network, gpu]);
+            [self.network, self.gpu] = self.with_plugins(right, [network, gpu], app);
             return;
         }
         self.processes = rest;
@@ -155,9 +165,9 @@ impl Areas {
         self.processes = processes;
         self.gpu_line = compact && visible(app, Panel::Gpu) && visible(app, Panel::Network);
         let wants = side_wants(app, compact, false, self.gpu_line);
-        [self.memory, self.disks, self.network, self.gpu] = stack(column, wants);
+        [self.memory, self.disks, self.network, self.gpu] = self.with_plugins(column, wants, app);
         let panels = [self.memory, self.disks, self.network, self.gpu];
-        if panels.iter().all(Option::is_none) {
+        if panels.iter().all(Option::is_none) && self.plugins.is_empty() {
             self.processes = rest;
         }
     }
@@ -180,13 +190,35 @@ impl Areas {
             body,
             [
                 weight(left_wants.iter().any(Option::is_some), 32),
-                weight(middle_wants.iter().any(Option::is_some), 22),
+                weight(
+                    middle_wants.iter().any(Option::is_some) || shown(Panel::Plugins),
+                    22,
+                ),
                 weight(shown(Panel::Processes), 46),
             ],
         );
         self.processes = right;
         [self.cpu, self.gpu] = stack(left, left_wants);
-        [self.memory, self.disks, self.network] = stack(middle, middle_wants);
+        [self.memory, self.disks, self.network] = self.with_plugins(middle, middle_wants, app);
+    }
+
+    /// The plugins come below the other panels of a column.
+    fn with_plugins<const N: usize>(
+        &mut self,
+        area: Rect,
+        wants: [Option<Want>; N],
+        app: &App,
+    ) -> [Option<Rect>; N] {
+        let plugins = app.snapshot.plugins.iter();
+        let plugins = plugins.map(|plugin| {
+            let (lines, grows) = super::panels::plugin::height(plugin);
+            want(visible(app, Panel::Plugins), 3, lines + 2, grows)
+        });
+        let all: Vec<_> = wants.into_iter().chain(plugins).collect();
+        let places = stack_all(area, &all);
+        let found = places[N..].iter().enumerate();
+        self.plugins = found.filter_map(|(i, area)| Some((i, (*area)?))).collect();
+        std::array::from_fn(|index| places[index])
     }
 
     /// Tells the app how much fits, and keeps all lists from scrolling beyond their end.
@@ -278,6 +310,7 @@ fn visible(app: &App, panel: Panel) -> bool {
             Panel::Network => is_shown(&snapshot.network),
             Panel::Gpu => snapshot.gpus.get().is_some(),
             Panel::Processes => true,
+            Panel::Plugins => !snapshot.plugins.is_empty(),
         }
 }
 
@@ -356,7 +389,12 @@ fn split_x(area: Rect, width: u16) -> [Rect; 2] {
 
 /// Places panels below each other. The first ones win if not all of them fit.
 fn stack<const N: usize>(area: Rect, wants: [Option<Want>; N]) -> [Option<Rect>; N] {
-    let mut heights = [0_u16; N];
+    let places = stack_all(area, &wants);
+    std::array::from_fn(|index| places[index])
+}
+
+fn stack_all(area: Rect, wants: &[Option<Want>]) -> Vec<Option<Rect>> {
+    let mut heights = vec![0_u16; wants.len()];
     let mut left = area.height;
     for (height, want) in heights.iter_mut().zip(wants) {
         if let Some(want) = want.filter(|want| want.min <= left) {
@@ -364,7 +402,7 @@ fn stack<const N: usize>(area: Rect, wants: [Option<Want>; N]) -> [Option<Rect>;
             left -= want.min;
         }
     }
-    let present = |height: u16, want: Option<Want>| want.filter(|_| height > 0);
+    let present = |height: u16, want: &Option<Want>| want.filter(|_| height > 0);
     for (height, want) in heights.iter_mut().zip(wants) {
         if let Some(want) = present(*height, want) {
             let more = (want.best - want.min).min(left);
@@ -375,7 +413,7 @@ fn stack<const N: usize>(area: Rect, wants: [Option<Want>; N]) -> [Option<Rect>;
     let growing = heights
         .iter()
         .zip(wants)
-        .filter(|(h, w)| present(**h, *w).is_some_and(|w| w.grows));
+        .filter(|(h, w)| present(**h, w).is_some_and(|w| w.grows));
     let mut growing = growing.count() as u16;
     let last = heights.iter().rposition(|height| *height > 0);
     for (index, (height, want)) in heights.iter_mut().zip(wants).enumerate() {
@@ -391,11 +429,12 @@ fn stack<const N: usize>(area: Rect, wants: [Option<Want>; N]) -> [Option<Rect>;
         }
     }
     let mut y = area.y;
-    heights.map(|height| {
+    let place = |height| {
         let rect = Rect { y, height, ..area };
         y += height;
         (height > 0).then_some(rect)
-    })
+    };
+    heights.into_iter().map(place).collect()
 }
 
 #[cfg(test)]

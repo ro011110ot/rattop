@@ -30,6 +30,16 @@ pub fn optional<T>(value: Option<T>, format: impl FnOnce(T) -> String) -> String
     value.map_or_else(|| MISSING.to_owned(), format)
 }
 
+/// Any number, with at most two digits after the point: `17`, `412.5`, `0.25`.
+pub fn number(value: f64) -> String {
+    if value.abs() >= 1e12 {
+        return format!("{value:.2e}");
+    }
+    let text = format!("{value:.2}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" { "0" } else { text }.to_owned()
+}
+
 /// Right-aligned in four characters: ` 31%`, `100%`, ` n/a`.
 pub fn percent(value: Option<f64>) -> String {
     let text = optional(value, |value| format!("{value:.0}%"));
@@ -117,6 +127,13 @@ mod tests {
                 assert!(text.len() <= 5, "{text}");
             }
         }
+    }
+
+    #[test]
+    fn numbers_without_useless_digits() {
+        let texts = [0.0, -0.001, 17.0, 412.5, 0.256, 1000.0, -3.1].map(number);
+        assert_eq!(texts, ["0", "0", "17", "412.5", "0.26", "1000", "-3.1"]);
+        assert_eq!(number(1.5e300), "1.50e300");
     }
 
     #[test]

@@ -103,11 +103,21 @@ history_minutes = 10
 # enabled = false
 # address = "127.0.0.1:9469"
 
+# Your own programs, each with its own panel (key 7). They print JSON; docs/plugins.md in the
+# source code of rattop explains the format. They run with your rights, so as root if rattop
+# does. The command does not go through a shell and needs the full path. With an interval, in
+# seconds, the program runs again and again. Without it, the program keeps running and prints
+# a line whenever it has news.
+# [[plugins]]
+# name = "backup"
+# command = ["/home/me/bin/backup-status", "--short"]
+# interval = 60
+
 # Presets for the keys p and P. Your own list replaces this one.
-# Panels: cpu, memory, disks, network, gpu and processes.
+# Panels: cpu, memory, disks, network, gpu, processes and plugins.
 # [[presets]]
 # name = "all"
-# panels = ["cpu", "memory", "disks", "network", "gpu", "processes"]
+# panels = ["cpu", "memory", "disks", "network", "gpu", "processes", "plugins"]
 #
 # [[presets]]
 # name = "processes"
@@ -115,4 +125,4 @@ history_minutes = 10
 #
 # [[presets]]
 # name = "system"
-# panels = ["cpu", "memory", "disks", "network", "gpu"]
+# panels = ["cpu", "memory", "disks", "network", "gpu", "plugins"]

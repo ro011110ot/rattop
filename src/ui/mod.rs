@@ -11,7 +11,7 @@ mod widgets;
 
 pub use popup::HELP;
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
@@ -40,8 +40,11 @@ pub struct View<'a> {
 impl View<'_> {
     /// A note for the title if a collector has stopped sending.
     fn age<T>(&self, sample: &Sample<T>) -> Option<Span<'static>> {
+        self.age_after(sample, self.app.interval() * 4 + Duration::from_secs(6))
+    }
+
+    fn age_after<T>(&self, sample: &Sample<T>, limit: Duration) -> Option<Span<'static>> {
         let age = self.now.saturating_duration_since(sample.at()?);
-        let limit = self.app.interval() * 4 + std::time::Duration::from_secs(6);
         (age > limit).then(|| {
             let text = format!("{} s old", age.as_secs());
             Span::styled(text, self.theme.warning)
@@ -82,6 +85,11 @@ pub fn draw(frame: &mut Frame, areas: &Areas, view: &View) {
     }
     if let Some(area) = areas.gpu {
         panels::gpu::draw(view, area, buf);
+    }
+    for (index, area) in &areas.plugins {
+        if let Some(plugin) = view.app.snapshot.plugins.get(*index) {
+            panels::plugin::draw(view, plugin, *area, buf);
+        }
     }
     if !areas.processes.is_empty() {
         panels::processes::draw(view, areas, buf);

@@ -30,6 +30,7 @@ pub use signals::{SIGNALS, Signal};
 const HISTORY: usize = 1000;
 const MESSAGE_TIME: Duration = Duration::from_secs(6);
 const PAST: &str = "Not possible in the past, Space returns to live";
+const NO_PLUGINS: &str = "There are no plugins in the config file";
 const HIDDEN: &str = "The process list is hidden, 6 shows it";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -250,6 +251,10 @@ impl App {
             let mut presets = self.config.presets.iter();
             if let Some(preset) = presets.find(|preset| preset.name == new.preset) {
                 self.panels = preset.panels.clone();
+                // An empty place must not count as the last visible panel.
+                if self.config.plugins.is_empty() && self.panels != [Panel::Plugins] {
+                    self.panels.retain(|panel| *panel != Panel::Plugins);
+                }
             }
         }
         self.settings = new;
@@ -351,7 +356,10 @@ impl App {
                     details.data = Some(*data);
                 }
             }
-            Update::Sensors { .. } | Update::Gpus(_) | Update::Filesystems(_) => {
+            Update::Sensors { .. }
+            | Update::Gpus(_)
+            | Update::Filesystems(_)
+            | Update::Plugin(_) => {
                 update.store(snapshot);
             }
         }
@@ -442,7 +450,9 @@ impl App {
     }
 
     fn toggle_panel(&mut self, panel: Panel, now: Instant) {
-        if !self.shows(panel) {
+        if panel == Panel::Plugins && self.config.plugins.is_empty() {
+            self.show_message(NO_PLUGINS.into(), false, now);
+        } else if !self.shows(panel) {
             self.panels.push(panel);
         } else if self.panels.len() > 1 {
             self.panels.retain(|shown| *shown != panel);
@@ -579,7 +589,7 @@ impl App {
         // The upper limit depends on the size of the panel and is applied when it is known.
         match panel {
             Panel::Processes => self.processes.scroll(by),
-            Panel::Cpu | Panel::Memory | Panel::Gpu => {}
+            Panel::Cpu | Panel::Memory | Panel::Gpu | Panel::Plugins => {}
             Panel::Disks => self.disk_offset = self.disk_offset.saturating_add_signed(by),
             Panel::Network => self.network_offset = self.network_offset.saturating_add_signed(by),
         }

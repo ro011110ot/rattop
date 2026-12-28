@@ -1,14 +1,14 @@
-# Plugins (draft for phase 7)
+# Plugins
 
-Status: a proposal from 2026-12-28. Nothing of it is built, and it needs the user's OK.
-`docs/spec.md` excluded a plugin system; the user asked for one in phase 7.
+Your own values in a panel of rattop. `docs/spec.md` excluded a plugin system; the user
+asked for one in phase 7, on 2026-12-28.
 
 ## Idea
 
 A plugin is a separate program in any language. It prints JSON, and rattop draws a panel
 from it. It never draws itself and never gets into our process.
 
-| | Separate program (this draft) | Shared library, like RtopRS |
+| | Separate program (rattop) | Shared library, like RtopRS |
 |---|---|---|
 | Crash or endless loop | the panel shows `n/a` | takes the monitor down |
 | Language | any, also a shell script | Rust, built with a matching compiler |
@@ -26,9 +26,11 @@ command = ["/home/me/bin/backup-status", "--short"]
 interval = 60
 ```
 
-- `command` is a list and does not go through a shell. The program must have a full path.
-- With `interval`, in seconds, the program runs again and again and prints one object. This
-  suits simple scripts.
+- `name` must be different for every plugin.
+- `command` is a list and does not go through a shell. The program must have a full path. It
+  starts in the directory `/`.
+- With `interval`, in seconds from 1 to 86400, the program runs again and again and prints
+  one object. This suits simple scripts.
 - Without `interval`, it keeps running and prints one object per line whenever it has news.
   This suits values that change every second.
 - Only programs in this file are started. No directory is searched.
@@ -64,6 +66,15 @@ One JSON object, on one line if the program keeps running:
 
 Unknown fields are ignored. A row needs `value`, `text` or `state`.
 
+A program that keeps running has to write every line at once. Many languages collect the
+output first: in Python, use `print(text, flush=True)`. rattop reads at most ten times per
+second and then takes the newest line.
+
+## Examples
+
+- `plugins/failed-units.sh`: a shell script with an interval, for failed systemd services
+- `plugins/latency.py`: a Python program that keeps running, with graphs of ping times
+
 A complete plugin:
 
 ```bash
@@ -74,16 +85,23 @@ echo "{\"version\": 1, \"rows\": [{\"label\": \"mails\", \"value\": $count}]}"
 
 ## On the screen
 
-- Every plugin has a panel in the column of the other small panels. Key `7` shows or hides
-  them all, and `plugins` can be used in presets.
+- Every plugin has a panel below the other small panels. Key `7` shows or hides them all,
+  and `plugins` can be used in presets. If your config has its own `[[presets]]`, add it
+  there.
+- Plugins come last when there is little space, in the order of the config. `+3 rows` in
+  the title means that not all rows fit.
 - The values are part of the snapshot. So pausing, rewinding and graphs work as they do
   everywhere else.
-- Old values show their age. After an error the panel shows `n/a` and the reason.
+- With an interval, old values show their age. A program that keeps running may be silent
+  for as long as it wants.
+- After an error the panel shows `n/a` and the reason. An exit code other than 0 is an
+  error, and the last line of the error output is shown with it.
 
 ## Safety
 
 - A plugin runs with the rights of the user who starts rattop. If rattop runs as root, so
   do its plugins. The capability `cap_perfmon` is not passed on.
+- It has no terminal, so it cannot ask for a password.
 - Every plugin has its own thread, so a slow one delays nobody else.
 - With `interval`, a program that needs longer than 10 s or the interval, whichever is
   longer, is ended.
@@ -91,11 +109,15 @@ echo "{\"version\": 1, \"rows\": [{\"label\": \"mails\", \"value\": $count}]}"
   longer and longer breaks up to 5 minutes.
 - Limits: 64 KiB per object, 50 rows, 100 characters per text. Control characters are
   removed, so a plugin cannot send escape codes to the terminal.
-- Its error output goes to the log, at most 20 lines per run.
-- When rattop ends, it ends its plugins and their children.
+- Its error output goes to the log: at most 20 lines per run, and only what is different
+  from the run before.
+- When rattop ends, it ends its plugins and their children, at first with SIGTERM and after
+  half a second with SIGKILL. What a script has left in the background ends with the script.
+  Only a program that starts its own session with `setsid` can escape.
 
-## Left out at first
+## Left out for now
 
 - Keys, dialogs and actions in plugins
 - Alarms for plugin values; `state` already allows a warning in the panel
-- Prometheus. `--once --json` could contain the rows, under `plugins`
+- Prometheus. `rattop --serve` does not start plugins. `--once --json` contains the rows,
+  under `plugins`, and waits up to 3 s longer than the interval for them.

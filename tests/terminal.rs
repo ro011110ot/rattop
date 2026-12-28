@@ -32,6 +32,10 @@ struct Session {
 
 impl Session {
     fn start(size: (u16, u16)) -> Self {
+        Self::with_config(size, "")
+    }
+
+    fn with_config(size: (u16, u16), config: &str) -> Self {
         let controller = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
         grantpt(&controller).unwrap();
         unlockpt(&controller).unwrap();
@@ -49,6 +53,10 @@ impl Session {
         let number = SESSIONS.fetch_add(1, Ordering::Relaxed);
         let name = format!("rattop-e2e-{}-{number}", std::process::id());
         let home = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(home.join("rattop")).unwrap();
+        if !config.is_empty() {
+            std::fs::write(home.join("rattop/config.toml"), config).unwrap();
+        }
         let child = Command::new(env!("CARGO_BIN_EXE_rattop"))
             .args(["--interval", "0.2", "--log-level", "off"])
             .env("TERM", "xterm-256color")
@@ -152,6 +160,47 @@ fn options_are_saved() {
     assert!(config.starts_with("# rattop configuration"));
     session.controller.write_all(b"\x03").unwrap();
     session.assert_clean_end(0);
+}
+
+/// Whatever ends rattop, its plugins do not stay behind.
+#[test]
+fn plugins_end_with_the_program() {
+    for signal in [Signal::TERM, Signal::KILL] {
+        // `exec` and a number that nobody else uses, to find the process again.
+        let mark = format!("{}.{}", 86_400 + std::process::id(), signal.as_raw());
+        let config = format!(
+            r#"
+[[plugins]]
+name = "test"
+command = [
+    "/bin/sh",
+    "-c",
+    "echo '{{\"version\": 1, \"title\": \"MY PANEL\", \"rows\": []}}'; exec sleep {mark}"
+]
+"#
+        );
+        let mut session = Session::with_config((120, 50), &config);
+        session.wait_for("MY PANEL");
+        assert!(is_running(&mark));
+        kill_process(Pid::from_child(&session.child), signal).unwrap();
+        if signal == Signal::TERM {
+            session.assert_clean_end(143);
+        } else {
+            session.child.wait().unwrap();
+        }
+        let start = Instant::now();
+        while is_running(&mark) {
+            assert!(start.elapsed() < Duration::from_secs(10), "left behind");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+fn is_running(argument: &str) -> bool {
+    let command = format!("sleep\0{argument}\0");
+    std::fs::read_dir("/proc").unwrap().flatten().any(|entry| {
+        std::fs::read(entry.path().join("cmdline")).is_ok_and(|line| line == command.as_bytes())
+    })
 }
 
 #[test]

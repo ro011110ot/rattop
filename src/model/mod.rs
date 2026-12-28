@@ -1,12 +1,16 @@
 //! Plain data. Everything that can be missing is an `Option`; nothing here does I/O.
 
+mod plugin;
+
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Instant;
 
 use serde::Deserialize;
 
-/// The panels in the order of their keys 1 to 6.
+pub use plugin::{Plugin, PluginReport, PluginRow, PluginState};
+
+/// The panels in the order of their keys 1 to 7.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Panel {
@@ -16,16 +20,19 @@ pub enum Panel {
     Network,
     Gpu,
     Processes,
+    /// All of them together.
+    Plugins,
 }
 
 impl Panel {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Cpu,
         Self::Memory,
         Self::Disks,
         Self::Network,
         Self::Gpu,
         Self::Processes,
+        Self::Plugins,
     ];
 }
 
@@ -95,6 +102,8 @@ pub struct Snapshot {
     pub battery: Sample<Battery>,
     pub gpus: Sample<Vec<Gpu>>,
     pub processes: Sample<Vec<Process>>,
+    /// In the order of the config.
+    pub plugins: Vec<Plugin>,
     /// The list of a recorded snapshot is shorter than that.
     pub process_count: Option<usize>,
     /// Those that were on at this moment.
@@ -121,6 +130,16 @@ impl Snapshot {
         self.processes = processes;
     }
 
+    pub fn set_plugin(&mut self, new: Plugin) {
+        match self
+            .plugins
+            .binary_search_by_key(&new.index, |old| old.index)
+        {
+            Ok(place) => self.plugins[place] = new,
+            Err(place) => self.plugins.insert(place, new),
+        }
+    }
+
     /// Whether any graphics card tells which process uses it.
     pub fn has_gpu_processes(&self) -> bool {
         let gpus = self.gpus.get().map_or(&[][..], Vec::as_slice);
@@ -142,6 +161,7 @@ impl Default for Snapshot {
             battery: Sample::Pending,
             gpus: Sample::Pending,
             processes: Sample::Pending,
+            plugins: Vec::new(),
             process_count: None,
             alarms: Vec::new(),
         }

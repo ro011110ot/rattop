@@ -13,6 +13,7 @@ use super::{
     SymbolChoice, default_presets,
 };
 use crate::app::{Rule, SortKey};
+use crate::collect::PluginCommand;
 use crate::model::{AlarmMetric, Panel};
 use crate::theme::{Gradient, Stop, parse_color};
 
@@ -38,6 +39,15 @@ struct File {
     alarms: Option<Vec<FileAlarm>>,
     container_names: bool,
     prometheus: FilePrometheus,
+    plugins: Vec<FilePlugin>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FilePlugin {
+    name: Spanned<String>,
+    command: Spanned<Vec<String>>,
+    interval: Option<Spanned<f64>>,
 }
 
 type Stops = Option<Spanned<Vec<Spanned<ColorStop>>>>;
@@ -147,6 +157,7 @@ pub fn parse(text: &str) -> Result<Config> {
         link_speed: checker.speeds(file.link_speed)?,
         alarms: checker.alarms(file.alarms)?,
         container_names: file.container_names,
+        plugins: checker.plugins(file.plugins)?,
         prometheus: Prometheus {
             enabled: file.prometheus.enabled,
             address: match file.prometheus.address {
@@ -241,6 +252,36 @@ impl Checker<'_> {
             });
         }
         Ok(rules)
+    }
+
+    fn plugins(&self, plugins: Vec<FilePlugin>) -> Result<Vec<PluginCommand>> {
+        let mut result: Vec<PluginCommand> = Vec::new();
+        for plugin in plugins {
+            let name = plugin.name.get_ref();
+            let problem = if name.trim().is_empty() || name.contains(char::is_control) {
+                Some("a plugin needs a name".to_owned())
+            } else if result.iter().any(|other| other.name == *name) {
+                Some(format!("there are two plugins \"{name}\""))
+            } else {
+                None
+            };
+            if let Some(problem) = problem {
+                return Err(self.error(plugin.name.span(), &problem));
+            }
+            let program = plugin.command.get_ref().first();
+            if !program.is_some_and(|program| program.starts_with('/')) {
+                let message = format!("command of \"{name}\" must begin with a full path");
+                return Err(self.error(plugin.command.span(), &message));
+            }
+            let interval = plugin.interval.as_ref();
+            let interval = interval.map(|value| self.range("interval", value, 1.0, 86_400.0));
+            result.push(PluginCommand {
+                name: plugin.name.into_inner(),
+                command: plugin.command.into_inner(),
+                interval: interval.transpose()?.map(Duration::from_secs_f64),
+            });
+        }
+        Ok(result)
     }
 
     fn speeds(&self, speeds: BTreeMap<String, Spanned<f64>>) -> Result<BTreeMap<String, f64>> {

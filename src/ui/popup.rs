@@ -16,7 +16,7 @@ const DETAILS_GRAPH: u16 = 4;
 
 /// Keys, then the meaning of some words. Empty lines separate groups; a line without a key
 /// continues the one above. The manual page has the same content.
-pub const HELP: [(&str, &str); 54] = [
+pub const HELP: [(&str, &str); 55] = [
     ("Up Down  j k", "select a process"),
     ("PgUp PgDn  Ctrl-U Ctrl-D", "one page"),
     ("Home End  g G", "first, last"),
@@ -44,6 +44,7 @@ pub const HELP: [(&str, &str); 54] = [
     ("+  -", "longer, shorter interval"),
     ("1 2 3", "show or hide CPU, memory, disks"),
     ("4 5 6", "show or hide network, GPU, processes"),
+    ("7", "show or hide your plugins"),
     ("p  P", "next, previous preset"),
     ("o", "options"),
     ("Mouse", "wheel, row, column title"),

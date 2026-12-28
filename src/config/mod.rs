@@ -16,6 +16,7 @@ use clap::ValueEnum;
 use serde::Deserialize;
 
 use crate::app::{Rule, SortKey};
+use crate::collect::PluginCommand;
 use crate::model::Panel;
 use crate::theme::{Depth, Gradient, Gradients};
 use crate::ui::Symbols;
@@ -42,6 +43,7 @@ pub struct Config {
     /// Ask Docker and Podman for the names of containers.
     pub container_names: bool,
     pub prometheus: Prometheus,
+    pub plugins: Vec<PluginCommand>,
     /// Mbit/s.
     link_speed: BTreeMap<String, f64>,
 }
@@ -125,13 +127,14 @@ impl Default for Config {
             alarms: Rule::defaults(),
             container_names: false,
             prometheus: Prometheus::default(),
+            plugins: Vec::new(),
             link_speed: BTreeMap::new(),
         }
     }
 }
 
 fn default_presets() -> Vec<Preset> {
-    use Panel::{Cpu, Disks, Gpu, Memory, Network, Processes};
+    use Panel::{Cpu, Disks, Gpu, Memory, Network, Plugins, Processes};
     let preset = |name: &str, panels: &[Panel]| Preset {
         name: name.into(),
         panels: panels.to_vec(),
@@ -139,7 +142,7 @@ fn default_presets() -> Vec<Preset> {
     vec![
         preset("all", &Panel::ALL),
         preset("processes", &[Cpu, Processes]),
-        preset("system", &[Cpu, Memory, Disks, Network, Gpu]),
+        preset("system", &[Cpu, Memory, Disks, Network, Gpu, Plugins]),
     ]
 }
 
@@ -309,6 +312,12 @@ mod tests {
         assert_eq!(config.critical_temperature, Some(95.0));
         assert!(config.colors.all == Some(Gradient::default()));
         assert!(config.colors.temperature.is_some());
+        let plugin = PluginCommand {
+            name: "backup".into(),
+            command: vec!["/home/me/bin/backup-status".into(), "--short".into()],
+            interval: Some(Duration::from_secs(60)),
+        };
+        assert_eq!(config.plugins, [plugin]);
     }
 
     #[test]
@@ -394,6 +403,28 @@ mod tests {
                 "at least one panel",
             ),
             ("sort = \"size\"", 1, "size"),
+            (
+                "[[plugins]]\nname = \"a\"\ncommand = [\"a.sh\"]",
+                3,
+                "full path",
+            ),
+            ("[[plugins]]\nname = \"a\"\ncommand = []", 3, "full path"),
+            (
+                "[[plugins]]\nname = \" \"\ncommand = [\"/a\"]",
+                2,
+                "needs a name",
+            ),
+            (
+                "[[plugins]]\nname = \"a\"\ncommand = [\"/a\"]\n\
+                 [[plugins]]\nname = \"a\"\ncommand = [\"/a\"]",
+                5,
+                "two plugins",
+            ),
+            (
+                "[[plugins]]\nname = \"a\"\ncommand = [\"/a\"]\ninterval = 0.1",
+                4,
+                "1 to 86400",
+            ),
         ];
         for (text, line, part) in cases {
             let message = format!("{:#}", Config::parse(text).unwrap_err());

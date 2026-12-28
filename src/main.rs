@@ -139,7 +139,8 @@ fn run(args: &Args) -> Result<Option<i32>> {
     spawn_signals(sender.clone())?;
     let tui = Tui::new().context("cannot use the terminal")?;
     spawn_input(sender.clone())?;
-    collect::start(&roots, &pace, &watched, &sender, Message::Update)?;
+    // Ends them after the terminal is restored, because it is dropped later.
+    let _plugins = collect::start(&roots, &pace, &watched, &sender, Message::Update)?;
     let report = sender.clone();
     let notifier = Notifier::start(move |text| {
         let _ = report.try_send(Message::Problem(text));
@@ -163,7 +164,10 @@ fn run(args: &Args) -> Result<Option<i32>> {
 }
 
 fn roots(config: &Config) -> Roots {
-    let mut roots = Roots::default();
+    let mut roots = Roots {
+        plugins: config.plugins.clone(),
+        ..Roots::default()
+    };
     if config.container_names {
         let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
         roots.sockets = collect::default_sockets(runtime.as_deref());
@@ -186,7 +190,12 @@ fn serve(config: &Config, settings: &Settings) -> Result<()> {
     let (sender, receiver) = sync_channel(64);
     spawn_signals(sender.clone())?;
     let (pace, watched) = (Pace::new(settings.interval), Watched::default());
-    collect::start(&roots(config), &pace, &watched, &sender, Message::Update)?;
+    // The metrics contain nothing from plugins.
+    let roots = Roots {
+        plugins: Vec::new(),
+        ..roots(config)
+    };
+    let _plugins = collect::start(&roots, &pace, &watched, &sender, Message::Update)?;
     drop(sender);
     println!("Metrics at http://{address}/metrics");
     let mut snapshot = Snapshot::default();

@@ -128,7 +128,7 @@ fn normal(code: KeyCode) -> Option<Action> {
         KeyCode::Char('P') => Action::Preset(-1),
         KeyCode::Char('+') => Action::Interval(1),
         KeyCode::Char('-') => Action::Interval(-1),
-        KeyCode::Char(digit @ '1'..='6') => {
+        KeyCode::Char(digit @ '1'..='7') => {
             Action::TogglePanel(Panel::ALL[digit as usize - '1' as usize])
         }
         KeyCode::Esc => Action::Cancel,
