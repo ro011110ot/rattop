@@ -45,10 +45,23 @@ impl NetworkCollector {
             counters.insert(name, (received, sent));
         }
         self.previous = counters;
-        // Real hardware first; a host with many containers has a long list.
-        interfaces.sort_by_key(|interface| (!interface.up, !interface.physical));
+        // Real hardware first, then bridges; a host with many guests has a long list.
+        interfaces.sort_by_cached_key(|interface| {
+            let bridge = net.join(&*interface.name).join("bridge").is_dir();
+            let inner = is_firewall_link(&interface.name);
+            (!interface.up, !interface.physical, inner, !bridge)
+        });
         Some(interfaces)
     }
+}
+
+/// Proxmox puts these between a guest and its bridge. They only repeat the traffic of the
+/// guest.
+fn is_firewall_link(name: &str) -> bool {
+    ["fwbr", "fwln", "fwpr"]
+        .iter()
+        .filter_map(|prefix| name.strip_prefix(prefix))
+        .any(|rest| rest.starts_with(|first: char| first.is_ascii_digit()))
 }
 
 /// Mbit/s to bytes per second. The kernel reports -1 without a link.
@@ -92,6 +105,40 @@ mod tests {
         assert_eq!(sample[0].up_rate, None, "the counter was reset");
         assert_eq!(sample[0].link_speed, Some(125_000_000.0));
         assert_eq!(sample[1].link_speed, None);
+    }
+
+    #[test]
+    fn proxmox_host_shows_bridges_and_guests_first() {
+        let tree = Tree::new();
+        for name in [
+            "eno1",
+            "fwbr101i0",
+            "fwln101i0",
+            "fwpr101p0",
+            "tap101i0",
+            "vmbr0",
+        ] {
+            interface(&tree, name, 0, 0, "up\n");
+        }
+        interface(&tree, "wlp1s0", 0, 0, "down\n");
+        tree.file("sys/class/net/eno1/device/vendor", "")
+            .file("sys/class/net/wlp1s0/device/vendor", "")
+            .file("sys/class/net/fwbr101i0/bridge/stp_state", "0\n")
+            .file("sys/class/net/vmbr0/bridge/stp_state", "0\n");
+        let sample = NetworkCollector::new(&tree.roots()).sample(None).unwrap();
+        let names: Vec<_> = sample.iter().map(|i| &*i.name).collect();
+        assert_eq!(
+            names,
+            [
+                "eno1",
+                "vmbr0",
+                "tap101i0",
+                "fwbr101i0",
+                "fwln101i0",
+                "fwpr101p0",
+                "wlp1s0"
+            ]
+        );
     }
 
     #[test]
