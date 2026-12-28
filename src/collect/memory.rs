@@ -50,9 +50,14 @@ impl MemoryCollector {
     fn arc(&self) -> Option<u64> {
         let text = read_text(self.roots.proc.join("spl/kstat/zfs/arcstats"))?;
         let line = text.lines().find(|line| line.starts_with("size "))?;
-        line.split_whitespace().last()?.parse().ok()
+        let size = line.split_whitespace().last()?.parse().ok()?;
+        (size >= SMALLEST_ARC).then_some(size)
     }
 }
+
+/// The ZFS module can be loaded without a pool, as on some Proxmox hosts. Its cache then
+/// has only a few bytes.
+const SMALLEST_ARC: u64 = 1 << 20;
 
 /// `MemTotal:  32653560 kB` in bytes.
 fn parse_line(line: &str) -> Option<(&str, u64)> {
@@ -77,7 +82,7 @@ mod tests {
         .file("sys/block/zram0/mm_stat", "4000 900 1000 0 0 0 0 0 0\n")
         .file(
             "proc/spl/kstat/zfs/arcstats",
-            "name type data\nsize 4 777\n",
+            "name type data\nsize 4 7770000\n",
         );
         let memory = MemoryCollector::new(&tree.roots()).sample().unwrap();
         assert_eq!(memory.used_percent(), Some(40.0));
@@ -87,7 +92,16 @@ mod tests {
             stored: 1000,
         };
         assert_eq!(memory.zram, Some(zram));
-        assert_eq!(memory.arc, Some(777));
+        assert_eq!(memory.arc, Some(7_770_000));
+    }
+
+    #[test]
+    fn zfs_without_a_pool_has_no_cache() {
+        let tree = Tree::new();
+        tree.file("proc/meminfo", "MemTotal: 1000 kB\n")
+            .file("proc/spl/kstat/zfs/arcstats", "size 4 960\n");
+        let memory = MemoryCollector::new(&tree.roots()).sample().unwrap();
+        assert_eq!(memory.arc, None);
     }
 
     #[test]
