@@ -14,7 +14,9 @@ use crate::theme::Metric;
 const DETAILS_WIDTH: u16 = 100;
 const DETAILS_GRAPH: u16 = 4;
 
-const HELP: [(&str, &str); 52] = [
+/// Keys, then the meaning of some words. Empty lines separate groups; a line without a key
+/// continues the one above. The manual page has the same content.
+pub const HELP: [(&str, &str); 52] = [
     ("Up Down  j k", "select a process"),
     ("PgUp PgDn  Ctrl-U Ctrl-D", "one page"),
     ("Home End  g G", "first, last"),
@@ -31,17 +33,17 @@ const HELP: [(&str, &str); 52] = [
     ("e", "tree"),
     ("c", "groups: service, app, container, VM"),
     ("Left Right  h l", "close, open a branch or group"),
-    ("/  f", "filter: name, command, user, PID"),
+    ("/  f", "filter: name, command, user, PID;"),
     ("", "  !text is a regular expression"),
     ("Delete", "clear the filter"),
     ("", ""),
     ("Space", "pause, or back to live"),
     (",  .", "rewind: 1 s back, forward"),
-    (";  :", "  10 s"),
-    ("<  >", "  1 min"),
+    (";  :", "rewind: 10 s"),
+    ("<  >", "rewind: 1 min"),
     ("+  -", "longer, shorter interval"),
     ("1 2 3", "show or hide CPU, memory, disks"),
-    ("4 5 6", "  network, GPU, processes"),
+    ("4 5 6", "show or hide network, GPU, processes"),
     ("p  P", "next, previous preset"),
     ("o", "options"),
     ("Mouse", "wheel, row, column title"),
@@ -49,7 +51,7 @@ const HELP: [(&str, &str); 52] = [
     ("q  Ctrl-C", "quit"),
     ("", ""),
     ("ALARM", "a limit of the config was exceeded"),
-    ("!", "  on the timeline: an alarm began"),
+    ("!", "on the timeline: an alarm began"),
     ("RAM", "total minus available; cache is free"),
     ("stall", "time that tasks had to wait (PSI);"),
     ("", "  full: all of them at once"),

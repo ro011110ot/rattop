@@ -9,6 +9,8 @@ mod tests;
 mod timeline;
 mod widgets;
 
+pub use popup::HELP;
+
 use std::time::Instant;
 
 use ratatui::Frame;

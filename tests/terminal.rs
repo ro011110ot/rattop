@@ -231,3 +231,20 @@ fn serve_ends_with_a_signal() {
     assert_eq!(&start, b"Metrics");
     assert_eq!(child.wait().unwrap().code(), Some(0));
 }
+
+/// These run in scripts and packages, often into a pipe that ends early.
+#[test]
+fn completions_and_manual_page() {
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_rstop"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    for shell in ["bash", "zsh", "fish"] {
+        assert!(run(&["--completions", shell]).contains("default-config"));
+    }
+    assert!(run(&["--man"]).starts_with(".ie"));
+}

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use clap::Parser;
+use clap_complete::Shell;
 use tracing::level_filters::LevelFilter;
 
 use crate::config::{ColorChoice, MAX_INTERVAL, MIN_INTERVAL, Settings, SymbolChoice};
@@ -59,6 +60,14 @@ pub struct Args {
     /// Print the names of all themes that can be found
     #[arg(long)]
     pub list_themes: bool,
+
+    /// Print a script that completes these options in a shell
+    #[arg(long, value_name = "SHELL")]
+    pub completions: Option<Shell>,
+
+    /// Print the manual page
+    #[arg(long)]
+    pub man: bool,
 
     /// Config file [default: ~/.config/rstop/config.toml]
     #[arg(short, long, value_name = "FILE")]

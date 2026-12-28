@@ -6,6 +6,7 @@ mod control;
 mod export;
 mod input;
 mod logging;
+mod manual;
 mod model;
 mod notify;
 mod theme;
@@ -21,7 +22,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use clap::Parser;
+use clap::{CommandFactory, Parser};
 use ratatui::crossterm::event::{self, Event};
 use rustix::process::{Signal, kill_current_process_group};
 use signal_hook::consts::{SIGCONT, SIGHUP, SIGINT, SIGTERM};
@@ -66,12 +67,19 @@ fn main() -> ExitCode {
 /// Returns the signal that ended the program, if there was one.
 fn run(args: &Args) -> Result<Option<i32>> {
     if args.default_config {
-        print!("{}", config::TEMPLATE);
-        return Ok(None);
+        return print(config::TEMPLATE.as_bytes());
     }
     if args.list_themes {
-        println!("{}", theme::names().join("\n"));
-        return Ok(None);
+        return print((theme::names().join("\n") + "\n").as_bytes());
+    }
+    if let Some(shell) = args.completions {
+        let mut command = Args::command();
+        let mut script = Vec::new();
+        clap_complete::generate(shell, &mut command, "rstop", &mut script);
+        return print(&script);
+    }
+    if args.man {
+        return print(&manual::page()?);
     }
     let config = Config::load(args.config.as_deref())?;
     if let Err(error) = logging::start(args.log_level) {
@@ -94,11 +102,7 @@ fn run(args: &Args) -> Result<Option<i32>> {
         let roots = Roots::default();
         let snapshot = export::measure(&roots, settings.interval)?;
         let text = export::json(&snapshot, &host_name(&roots.proc), settings.interval)?;
-        return match writeln!(std::io::stdout(), "{text}") {
-            // The reader, such as `head`, has seen enough.
-            Err(error) if error.kind() == ErrorKind::BrokenPipe => Ok(None),
-            result => Ok(result.map(|()| None)?),
-        };
+        return print(format!("{text}\n").as_bytes());
     }
     if args.serve {
         return serve(&config, &settings).map(|()| None);
@@ -156,6 +160,15 @@ fn run(args: &Args) -> Result<Option<i32>> {
         areas: Areas::default(),
     }
     .run(&receiver)
+}
+
+fn print(bytes: &[u8]) -> Result<Option<i32>> {
+    let mut out = std::io::stdout();
+    match out.write_all(bytes).and_then(|()| out.flush()) {
+        // The reader, such as `head`, has seen enough.
+        Err(error) if error.kind() == ErrorKind::BrokenPipe => Ok(None),
+        result => Ok(result.map(|()| None)?),
+    }
 }
 
 /// Runs until a signal ends it, which is no error for a service.
