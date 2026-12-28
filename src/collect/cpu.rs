@@ -120,20 +120,20 @@ fn growth(old: &Times, new: &Times) -> Option<(Times, f64)> {
     for (grown, (old, new)) in grown.iter_mut().zip(old.iter().zip(new)) {
         *grown = new.saturating_sub(*old);
     }
-    let sum: u64 = grown.iter().sum();
-    (sum > 0).then_some((grown, sum as f64))
+    let sum: f64 = grown.iter().map(|time| *time as f64).sum();
+    (sum > 0.0).then_some((grown, sum))
 }
 
 fn usage(old: &Times, new: &Times) -> Option<f64> {
     let (grown, sum) = growth(old, new)?;
-    let idle = (grown[3] + grown[4]) as f64;
+    let idle = grown[3] as f64 + grown[4] as f64;
     Some((sum - idle) / sum * 100.0)
 }
 
 fn shares(old: &Times, new: &Times) -> Option<CpuShares> {
     let (grown, sum) = growth(old, new)?;
     let share = |fields: &[usize]| {
-        fields.iter().map(|&field| grown[field]).sum::<u64>() as f64 / sum * 100.0
+        fields.iter().map(|&field| grown[field] as f64).sum::<f64>() / sum * 100.0
     };
     Some(CpuShares {
         user: share(&[0, 1]),

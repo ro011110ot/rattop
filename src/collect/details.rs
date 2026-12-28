@@ -90,14 +90,8 @@ impl DetailsReader {
     pub fn read(&mut self, path: &Path, id: ProcessId, seconds: Option<f64>) -> ProcessDetails {
         let status = read_text(path.join("status")).unwrap_or_default();
         let kib = |text: &str, key: &str| {
-            Some(
-                field(text, key)?
-                    .strip_suffix(" kB")?
-                    .trim()
-                    .parse::<u64>()
-                    .ok()?
-                    * 1024,
-            )
+            let value = field(text, key)?.strip_suffix(" kB")?.trim();
+            value.parse::<u64>().ok()?.checked_mul(1024)
         };
         let io = read_text(path.join("io"));
         let total = |key: &str| field(io.as_deref()?, key)?.parse::<u64>().ok();

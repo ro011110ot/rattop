@@ -64,6 +64,7 @@ impl Tree {
             proc: self.root.join("proc"),
             sys: self.root.join("sys"),
             etc: self.root.join("etc"),
+            share: self.root.join("share"),
         }
     }
 }
@@ -71,5 +72,41 @@ impl Tree {
 impl Drop for Tree {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+/// A complete small laptop, see the file for the format.
+pub struct Laptop {
+    /// Path and content.
+    pub files: Vec<(&'static str, String)>,
+    links: Vec<(&'static str, &'static str)>,
+}
+
+impl Laptop {
+    pub fn new() -> Self {
+        let (mut files, mut links) = (Vec::<(_, String)>::new(), Vec::new());
+        for line in include_str!("fixtures/laptop.txt").lines() {
+            if let Some(path) = line.strip_prefix("== ") {
+                files.push((path, String::new()));
+            } else if let Some(link) = line.strip_prefix("=> ") {
+                links.push(link.split_once(' ').unwrap());
+            } else if let Some((_, content)) = files.last_mut() {
+                content.push_str(line);
+                content.push('\n');
+            }
+        }
+        Self { files, links }
+    }
+
+    pub fn build(&self) -> Tree {
+        let tree = Tree::new();
+        for (path, content) in &self.files {
+            tree.file(path, content);
+        }
+        for (path, target) in &self.links {
+            // An absolute target replaces the root when they are joined.
+            tree.link(path, target);
+        }
+        tree
     }
 }

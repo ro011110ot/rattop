@@ -38,7 +38,7 @@ pub struct GpuCollector {
 impl GpuCollector {
     pub fn new(roots: &Roots) -> Self {
         let mut backends: Vec<Box<dyn GpuBackend>> = Vec::new();
-        for (driver, card) in cards(&roots.sys) {
+        for (driver, card) in cards(roots) {
             match driver.as_str() {
                 "i915" | "xe" => backends.push(Box::new(intel::Intel::new(roots, card))),
                 "amdgpu" => backends.push(Box::new(amd::Amd::new(roots, card))),
@@ -74,8 +74,8 @@ impl Collector for GpuCollector {
     }
 }
 
-fn cards(sys: &Path) -> Vec<(String, Card)> {
-    let base = sys.join("class/drm");
+fn cards(roots: &Roots) -> Vec<(String, Card)> {
+    let base = roots.sys.join("class/drm");
     let is_card = |name: &String| {
         // `card1-DP-1` is a connector, not a card.
         name.strip_prefix("card")
@@ -88,7 +88,7 @@ fn cards(sys: &Path) -> Vec<(String, Card)> {
             let driver = link_name(&path.join("device/driver"))?;
             let card = Card {
                 address: link_name(&path.join("device")).unwrap_or_default(),
-                name: card_name(&path).into(),
+                name: card_name(&path, &roots.share).into(),
                 path,
             };
             Some((driver, card))
@@ -101,15 +101,15 @@ fn link_name(path: &Path) -> Option<String> {
     Some(target.file_name()?.to_str()?.to_owned())
 }
 
-fn card_name(path: &Path) -> String {
+fn card_name(path: &Path, share: &Path) -> String {
     let id = |file: &str| {
         let text = read_text(path.join("device").join(file)).unwrap_or_default();
         text.trim_start_matches("0x").to_lowercase()
     };
     let (vendor, device) = (id("vendor"), id("device"));
-    let database = ["/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids"]
+    let database = ["hwdata/pci.ids", "misc/pci.ids"]
         .iter()
-        .find_map(|path| fs::read(path).ok())
+        .find_map(|path| fs::read(share.join(path)).ok())
         .unwrap_or_default();
     let maker = match vendor.as_str() {
         "8086" => "Intel",
@@ -154,7 +154,7 @@ mod tests {
             .link("sys/class/drm/card1/device", "sys/devices/0000:00:02.0")
             .file("sys/class/drm/card1-DP-1/status", "")
             .file("sys/class/drm/version", "");
-        let cards = cards(&tree.roots().sys);
+        let cards = cards(&tree.roots());
         assert_eq!(cards.len(), 1);
         assert_eq!(cards[0].0, "i915");
         assert_eq!(cards[0].1.address, "0000:00:02.0");

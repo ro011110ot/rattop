@@ -101,7 +101,7 @@ impl ProcessCollector {
             pid: stat.pid,
             start_time: stat.starttime,
         };
-        let ticks = stat.utime + stat.stime;
+        let ticks = stat.utime.saturating_add(stat.stime);
         let name = clean(&stat.comm);
         let old = self.known.remove(&id);
         let cpu = old.as_ref().zip(seconds).and_then(|(old, seconds)| {
@@ -146,7 +146,7 @@ impl ProcessCollector {
             cpu,
             cpu_time: ticks as f64 / self.ticks_per_second,
             age: None,
-            memory: stat.rss * self.page_size,
+            memory: stat.rss.saturating_mul(self.page_size),
             io: io.and_then(|io| per_second(io_before, io, seconds)),
             gpu: None,
         };
@@ -165,7 +165,7 @@ impl ProcessCollector {
             let line = text.lines().find_map(|line| line.strip_prefix(key))?;
             line.trim().parse::<u64>().ok()
         };
-        Some(value("read_bytes:")? + value("write_bytes:")?)
+        value("read_bytes:")?.checked_add(value("write_bytes:")?)
     }
 }
 

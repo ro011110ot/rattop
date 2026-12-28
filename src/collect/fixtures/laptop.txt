@@ -1,0 +1,200 @@
+# A small laptop, in the format of a real kernel but with invented values. No host names,
+# addresses, serial numbers or user names. "== path" starts a file, "=> path target" is a
+# link. Targets are relative to the root of the tree, or absolute if they start with "/".
+== proc/stat
+cpu  1000 10 500 9000 100 20 30 0 0 0
+cpu0 500 5 250 4500 50 10 15 0 0 0
+cpu1 500 5 250 4500 50 10 15 0 0 0
+intr 123456 0 0
+ctxt 7654321
+== proc/cpuinfo
+processor	: 0
+model name	: Intel(R) Core(TM) i5-0000U CPU @ 2.60GHz
+cpu MHz		: 1300.000
+physical id	: 0
+core id		: 0
+
+processor	: 1
+model name	: Intel(R) Core(TM) i5-0000U CPU @ 2.60GHz
+cpu MHz		: 1400.000
+physical id	: 0
+core id		: 1
+== proc/loadavg
+0.37 0.81 0.91 1/1231 302027
+== proc/uptime
+5000.50 9000.25
+== proc/meminfo
+MemTotal:       16000000 kB
+MemFree:         4000000 kB
+MemAvailable:   10000000 kB
+Buffers:          300000 kB
+Cached:          6000000 kB
+SwapCached:            0 kB
+SwapTotal:       8000000 kB
+SwapFree:        7000000 kB
+== proc/spl/kstat/zfs/arcstats
+13 1 0x01 147 39984 5000000 90000000
+name                            type data
+size                            4    1048576000
+== proc/pressure/cpu
+some avg10=0.00 avg60=0.00 avg300=0.00 total=1000000
+full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+== proc/pressure/memory
+some avg10=0.00 avg60=0.00 avg300=0.00 total=2000000
+full avg10=0.00 avg60=0.00 avg300=0.00 total=1000000
+== proc/pressure/io
+some avg10=0.00 avg60=0.00 avg300=0.00 total=3000000
+full avg10=0.00 avg60=0.00 avg300=0.00 total=2000000
+== proc/self/mountinfo
+41 1 0:35 /@ / rw,noatime shared:1 - btrfs /dev/sda2 rw,subvol=/@
+42 41 0:35 /@home /home rw,noatime shared:2 - btrfs /dev/sda2 rw,subvol=/@home
+43 41 0:28 / /dev/shm rw,nosuid shared:3 - tmpfs tmpfs rw
+== etc/passwd
+root:x:0:0::/root:/usr/bin/bash
+== proc/1/stat
+1 (systemd) S 0 1 1 0 -1 4194560 100 200 10 20 50 60 70 80 20 0 1 0 25 25000000 3500 18446744073709551615 1 1 0 0 0 0 671173123 4096 1260 0 0 0 17 1 0 0 0 0 0 0 0 0 0 0 0 0 0
+== proc/1/cmdline
+/sbin/init
+== proc/1/cgroup
+0::/init.scope
+== proc/100/stat
+100 (editor) R 1 100 100 0 -1 4194304 900 0 30 0 400 100 0 0 20 0 5 0 90000 900000000 25000 18446744073709551615 1 1 0 0 0 0 0 4096 0 0 0 0 17 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+== proc/100/cmdline
+/usr/bin/editor
+== proc/100/cgroup
+0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-editor-100.scope
+== proc/100/io
+rchar: 5000
+wchar: 5000
+syscr: 6
+syscw: 1
+read_bytes: 4096000
+write_bytes: 8192000
+cancelled_write_bytes: 0
+== proc/100/status
+Name:	editor
+State:	R (running)
+VmRSS:	  100000 kB
+VmSwap:	     512 kB
+Threads:	5
+== proc/100/smaps_rollup
+55d000000000-7ffe00000000 ---p 00000000 00:00 0                          [rollup]
+Rss:              100000 kB
+Pss:               80000 kB
+== proc/100/fdinfo/3
+pos:	0
+flags:	02100002
+drm-driver:	i915
+drm-client-id:	7
+drm-pdev:	0000:00:02.0
+drm-engine-render:	123456789 ns
+drm-engine-copy:	0 ns
+=> proc/100/fd/3 /dev/dri/renderD128
+=> proc/100/exe /usr/bin/editor
+== sys/block/sda/size
+500000000
+== sys/block/sda/stat
+    1000     50   200000    3000     2000     60   400000    9000        0    5000    12000        0        0        0        0        0        0
+== sys/block/zram0/size
+16000000
+== sys/block/zram0/stat
+      10      0       80       0       10      0       80       0        0       0        0        0        0        0        0        0        0
+== sys/block/zram0/mm_stat
+400000000 90000000 100000000 0 110000000 100 0 200 300
+== sys/devices/sda/sda2/partition
+2
+=> sys/class/block/sda2 sys/devices/sda/sda2
+== sys/class/net/wlan0/operstate
+up
+== sys/class/net/wlan0/speed
+1000
+== sys/class/net/wlan0/device/vendor
+0x8086
+== sys/class/net/wlan0/statistics/rx_bytes
+50000000
+== sys/class/net/wlan0/statistics/tx_bytes
+7000000
+== sys/class/hwmon/hwmon3/name
+coretemp
+== sys/class/hwmon/hwmon3/temp1_input
+54000
+== sys/class/hwmon/hwmon3/temp1_label
+Package id 0
+== sys/class/hwmon/hwmon3/temp1_crit
+100000
+== sys/class/hwmon/hwmon3/temp2_input
+51000
+== sys/class/hwmon/hwmon3/temp2_label
+Core 0
+== sys/class/hwmon/hwmon3/temp2_max
+100000
+== sys/class/hwmon/hwmon4/name
+thinkpad
+== sys/class/hwmon/hwmon4/fan1_input
+2900
+== sys/class/thermal/thermal_zone0/type
+x86_pkg_temp
+== sys/class/thermal/thermal_zone0/temp
+54000
+== sys/class/power_supply/BAT0/type
+Battery
+== sys/class/power_supply/BAT0/status
+Discharging
+== sys/class/power_supply/BAT0/capacity
+80
+== sys/class/power_supply/BAT0/energy_now
+30000000
+== sys/class/power_supply/BAT0/energy_full
+37000000
+== sys/class/power_supply/BAT0/power_now
+15000000
+== sys/class/powercap/intel-rapl:0/name
+package-0
+== sys/class/powercap/intel-rapl:0/energy_uj
+1000000
+== sys/class/powercap/intel-rapl:0/max_energy_range_uj
+262143328850
+== sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq
+2400000
+== sys/devices/system/cpu/cpu0/thermal_throttle/core_throttle_count
+3
+== sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count
+9
+== sys/devices/system/cpu/cpufreq/policy0/scaling_governor
+powersave
+== sys/devices/system/cpu/cpufreq/policy0/energy_performance_preference
+balance_power
+== sys/devices/pci/0000:00:02.0/vendor
+0x8086
+== sys/devices/pci/0000:00:02.0/device
+0xffff
+== sys/drivers/i915/bind
+
+=> sys/devices/pci/0000:00:02.0/driver sys/drivers/i915
+=> sys/class/drm/card1/device sys/devices/pci/0000:00:02.0
+== sys/class/drm/card1/gt_act_freq_mhz
+300
+== sys/class/drm/card1/gt_max_freq_mhz
+1000
+== sys/devices/pci/0000:03:00.0/vendor
+0x1002
+== sys/devices/pci/0000:03:00.0/device
+0xffff
+== sys/devices/pci/0000:03:00.0/gpu_busy_percent
+37
+== sys/devices/pci/0000:03:00.0/mem_info_vram_used
+1000000000
+== sys/devices/pci/0000:03:00.0/mem_info_vram_total
+8000000000
+== sys/devices/pci/0000:03:00.0/hwmon/hwmon5/temp1_input
+61000
+== sys/devices/pci/0000:03:00.0/hwmon/hwmon5/temp1_crit
+100000
+== sys/devices/pci/0000:03:00.0/hwmon/hwmon5/power1_average
+25000000
+== sys/devices/pci/0000:03:00.0/hwmon/hwmon5/freq1_input
+1500000000
+== sys/drivers/amdgpu/bind
+
+=> sys/devices/pci/0000:03:00.0/driver sys/drivers/amdgpu
+=> sys/class/drm/card2/device sys/devices/pci/0000:03:00.0

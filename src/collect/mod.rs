@@ -15,6 +15,8 @@ mod power;
 mod pressure;
 mod process;
 mod rate;
+#[cfg(test)]
+mod robustness;
 mod sensors;
 #[cfg(test)]
 mod testing;
@@ -43,6 +45,8 @@ pub struct Roots {
     pub proc: PathBuf,
     pub sys: PathBuf,
     pub etc: PathBuf,
+    /// Has the names of PCI devices.
+    pub share: PathBuf,
 }
 
 impl Default for Roots {
@@ -51,6 +55,7 @@ impl Default for Roots {
             proc: "/proc".into(),
             sys: "/sys".into(),
             etc: "/etc".into(),
+            share: "/usr/share".into(),
         }
     }
 }

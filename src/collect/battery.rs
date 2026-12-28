@@ -77,7 +77,8 @@ fn add(path: &Path, sum: &mut Sum) {
         _ => None,
     };
     let percent = read_number::<f64>(path.join("capacity"))
-        .or_else(|| own.map(|(now, full)| now / full * 100.0));
+        .filter(|value| (0.0..=100.0).contains(value))
+        .or_else(|| own.map(|(now, full)| (now / full * 100.0).min(100.0)));
     sum.percent
         .extend(percent.filter(|value| value.is_finite()));
     let watts = number("power_now").or_else(|| Some(number("current_now")? * volts?));
