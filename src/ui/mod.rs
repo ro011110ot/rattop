@@ -5,6 +5,8 @@ mod format;
 mod panels;
 mod popup;
 #[cfg(test)]
+mod screenshot;
+#[cfg(test)]
 mod tests;
 mod timeline;
 mod widgets;
@@ -111,7 +113,8 @@ fn header(view: &View, area: Rect, buf: &mut Buffer) {
         format!("  {}", app.host).into(),
     ]);
     let interval = format!("{:.1}s", app.interval().as_secs_f64());
-    let interval = Line::styled(interval, theme.dim);
+    // A style of the whole line would also color everything to the left of it.
+    let interval = Line::from(Span::styled(interval, theme.dim));
     let room = usize::from(area.width).saturating_sub(interval.width() + 2);
     // Most important first. What does not fit is left out.
     let mut add = |part: Vec<Span<'static>>| {

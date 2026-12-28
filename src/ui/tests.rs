@@ -604,6 +604,27 @@ fn values_are_colored_by_load() {
 }
 
 #[test]
+fn header_keeps_its_colors() {
+    let now = Instant::now();
+    let mut app = app(now);
+    app.update(Action::Pause, now);
+    let terminal = render(&mut app, 120, 40, Depth::TrueColor, now);
+    let theme = Theme::new(
+        Depth::TrueColor,
+        &Palette::default(),
+        Gradients::default(),
+        true,
+    );
+    let buffer = terminal.backend().buffer();
+    let color = |symbol: &str| {
+        let mut cells = (0..120).map(|x| &buffer[(x, 0)]);
+        Some(cells.find(|cell| cell.symbol() == symbol).unwrap().fg)
+    };
+    assert_eq!(color("r"), theme.key.fg, "rattop");
+    assert_eq!(color("P"), theme.warning.fg, "PAUSED");
+}
+
+#[test]
 fn without_color_there_is_none() {
     let now = Instant::now();
     let terminal = render(&mut app(now), 120, 40, Depth::None, now);

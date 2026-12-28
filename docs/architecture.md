@@ -279,3 +279,14 @@ needed 0.6 % of one core in our short measurement, so matching btop is the harde
 - `TestBackend` snapshots for 80x24, 120x40 and 400x60, plus tiny sizes.
 - End-to-end tests in a pseudo-terminal: start, quit, signals, terminal restored, options
   saved.
+
+## Pictures for the README
+
+They come from `src/ui/screenshot.rs`, with invented data and the real drawing code. Needs
+the font JetBrains Mono and `rsvg-convert`:
+
+```bash
+RATTOP_PICTURES=/tmp cargo test --bin rattop pictures -- --ignored
+rsvg-convert /tmp/main.svg -o docs/images/main.png
+rsvg-convert /tmp/rewind.svg -o docs/images/rewind.png
+```
