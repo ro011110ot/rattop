@@ -27,6 +27,25 @@ older `../rstop` is a read-only reference; never edit it.
 - Never run `sudo`, `setcap` or package installs; give the user the command.
 - Never guess APIs. If the skill does not cover it, read the source of the version used.
 
+## Status (2027-01-02)
+- 0.1.2 is released on GitHub and crates.io: logo, icons, `install.sh` with a start menu
+  entry. The menu entry is tested on the laptop (KDE). No open work from that release.
+- Not tested yet: a full `makepkg` run since the PKGBUILD installs the icons.
+
+## Graphics and installer
+- Edit only `assets/src/`, then run `uv run assets/render.py` (needs `resvg`). Never edit
+  `assets/icons/` or `assets/logo/` by hand.
+- `install.sh` must work in a clone and in the release archive. A new file that it needs
+  also goes into the archive in `.github/workflows/ci.yml`, and usually into the PKGBUILD.
+- Replacing the program drops `cap_perfmon`; `setcap` is needed again after every update.
+
+## Releases
+1. Claude: version in `Cargo.toml` and `Cargo.lock`, title `## x.y.z (date)` in
+   `CHANGELOG.md` (the CI takes the release notes from there), all checks, commit.
+2. User: sign the commits, push, wait for a green CI.
+3. User: `git tag -s vx.y.z -m "rattop x.y.z"` and push the tag. The CI then publishes the
+   GitHub release and the crate. A version on crates.io can never be replaced.
+
 ## Targets
 Linux only: ThinkPad L570 on CachyOS (Intel HD 620, `i915`, battery, up to about 400
 columns), Debian 13 VPS over SSH (often no sensors, GPU or battery), Proxmox VE host
