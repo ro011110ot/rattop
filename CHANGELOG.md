@@ -3,6 +3,12 @@
 The versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor
 version (0.x) may change the config file, the keys or the output.
 
+## Unreleased
+
+- A logo, and icons from 16 to 512 pixels as PNG, SVG and ICO
+- `install.sh` installs the program with an icon and an entry in the start menu; the release
+  archive and the Arch package have them too
+
 ## 0.1.1 (2026-12-28)
 
 The program itself is the same as in 0.1.0.

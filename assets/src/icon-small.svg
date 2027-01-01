@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <title>rattop</title>
+  <!-- For 16 to 48 pixels: the same picture with fewer and larger shapes. -->
+  <rect x="1" y="1" width="30" height="26" rx="3" fill="#1b1f2a" stroke="#56607a"/>
+  <path d="M1.5 6V4A2.5 2.5 0 0 1 4 1.5h24A2.5 2.5 0 0 1 30.500 4v2z" fill="#3a4257"/>
+  <path d="M4 8h22v2H4z" fill="#ef4444"/>
+  <path d="M4 12h3v2H4z" fill="#eab308"/>
+  <path d="M4 16h2v2H4z" fill="#54c24a"/>
+  <path d="M22 29.500q8 0 6.500-6T28 16" fill="none" stroke="#e79aa6" stroke-width="2" stroke-linecap="round"/>
+  <g fill="#a9b1c2" stroke="#12151d">
+    <circle cx="9.500" cy="14.500" r="4.500"/>
+    <circle cx="22.500" cy="14.500" r="4.500"/>
+  </g>
+  <circle cx="9.500" cy="14.500" r="2.500" fill="#e79aa6"/>
+  <circle cx="22.500" cy="14.500" r="2.500" fill="#e79aa6"/>
+  <path d="M16 11.500C11 11.500 8 14.500 8 18.500C8 23 12 24.500 13 28Q14 31 16 31T19 28C20 24.500 24 23 24 18.500C24 14.500 21 11.500 16 11.500z"
+        fill="#a9b1c2" stroke="#12151d"/>
+  <circle cx="12.500" cy="19" r="1.750" fill="#12151d"/>
+  <circle cx="19.500" cy="19" r="1.750" fill="#12151d"/>
+  <ellipse cx="16" cy="28" rx="2" ry="1.700" fill="#e0607a"/>
+</svg>

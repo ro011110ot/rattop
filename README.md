@@ -1,6 +1,11 @@
 <div align="center">
 
-# 🐀 rattop
+<h1>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/logo/rattop-logo-dark.png">
+  <img alt="rattop" src="assets/logo/rattop-logo-light.png" width="560">
+</picture>
+</h1>
 
 **See what your Linux system is doing, and what it was doing a minute ago.**
 
@@ -61,6 +66,26 @@ For the newest state from this repository, use
 `cargo install --locked --git https://github.com/ro011110ot/rattop`.
 [CHANGELOG.md](CHANGELOG.md) lists what is new in each version.
 
+### With an entry in the start menu
+
+`install.sh` installs the program for your user in `~/.local`, with an icon and an entry in
+the start menu that opens rattop in a terminal. In a clone it builds the program first; in
+an unpacked [release](https://github.com/ro011110ot/rattop/releases) from 0.1.2 on, it uses
+the finished one.
+
+```bash
+git clone https://github.com/ro011110ot/rattop
+cd rattop
+./install.sh
+```
+
+| Option | Effect |
+|---|---|
+| `--menu-only` | only the icon and the menu entry, for example after `cargo install` |
+| `--system` | for all users, in `/usr/local`; needs root |
+| `--prefix DIR` | install in another directory |
+| `--uninstall` | remove what the script installed; your settings stay |
+
 <details>
 <summary><b>NVIDIA graphics</b></summary>
 
@@ -72,7 +97,7 @@ without it, the rest still works.
 <details>
 <summary><b>Arch Linux package</b></summary>
 
-`packaging/arch` has a `PKGBUILD` with completions and the manual page:
+`packaging/arch` has a `PKGBUILD` with the menu entry, completions and the manual page:
 
 ```bash
 git clone https://github.com/ro011110ot/rattop
@@ -253,11 +278,16 @@ cargo test
 cargo deny check
 ```
 
+The logo and the icons are in [assets/](assets), with the SVG sources in `assets/src`. After
+a change there, `uv run assets/render.py` renders the PNG and ICO files again; it needs
+`resvg`.
+
 ## Thanks
 
 To [btop](https://github.com/aristocratos/btop) for the inspiration, and to
 [Ratatui](https://ratatui.rs) for the foundation. rattop is an independent project and not a
-port, and the themes of btop are not part of it.
+port, and the themes of btop are not part of it. The name in the logo is set in
+[JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (OFL-1.1).
 
 ## License
 

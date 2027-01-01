@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=rattop
+GenericName=System Monitor
+GenericName[de]=Systemmonitor
+Comment=See what your Linux system is doing, and what it was doing a minute ago
+Comment[de]=Zeigt, was das Linux-System gerade tut und was es vor einer Minute tat
+Exec=rattop
+TryExec=rattop
+Icon=rattop
+Terminal=true
+Categories=System;Monitor;ConsoleOnly;
+Keywords=cpu;memory;process;task;top;monitor;Prozesse;Speicher;

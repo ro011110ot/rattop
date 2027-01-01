@@ -58,6 +58,12 @@ package() {
   install -Dm644 rattop.bash "$pkgdir/usr/share/bash-completion/completions/rattop"
   install -Dm644 rattop.zsh "$pkgdir/usr/share/zsh/site-functions/_rattop"
   install -Dm644 rattop.fish "$pkgdir/usr/share/fish/vendor_completions.d/rattop.fish"
+  install -Dm644 packaging/linux/rattop.desktop -t "$pkgdir/usr/share/applications"
+  local icons="$pkgdir/usr/share/icons/hicolor" size
+  for size in 16 24 32 48 64 128 256 512; do
+    install -Dm644 "assets/icons/rattop-$size.png" "$icons/${size}x$size/apps/rattop.png"
+  done
+  install -Dm644 assets/icons/rattop.svg -t "$icons/scalable/apps"
   install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
   install -Dm644 README.md CHANGELOG.md docs/plugins.md -t "$pkgdir/usr/share/doc/rattop"
   install -Dm755 plugins/* -t "$pkgdir/usr/share/doc/rattop/plugins"

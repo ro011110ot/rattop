@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 512">
+<title>rattop</title>
+<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="fur" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a9b1c2"/>
+      <stop offset="1" stop-color="#737c91"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6b7488"/>
+      <stop offset="1" stop-color="#535b6e"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b1f2a"/>
+      <stop offset="1" stop-color="#12151d"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Terminal window -->
+  <rect x="20" y="24" width="472" height="400" rx="36" fill="url(#screen)"/>
+  <path d="M20 84V60a36 36 0 0 1 36-36h400a36 36 0 0 1 36 36v24z" fill="#2d3344"/>
+  <circle cx="60" cy="54" r="11" fill="#ef4444"/>
+  <circle cx="94" cy="54" r="11" fill="#eab308"/>
+  <circle cx="128" cy="54" r="11" fill="#54c24a"/>
+  <rect x="22" y="26" width="468" height="396" rx="34" fill="none" stroke="#56607a" stroke-width="4"/>
+
+  <!-- Prompt and the word "top" -->
+  <g fill="none" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M50 110l15 14-15 14" stroke="#54c24a"/>
+    <g stroke="#e6e9f0">
+      <path d="M96 102v28q0 10 10 10h4M85 114h24"/>
+      <circle cx="137" cy="127" r="13"/>
+      <path d="M170 114v42"/>
+      <circle cx="183" cy="127" r="13"/>
+    </g>
+  </g>
+
+  <!-- CPU graph: green, yellow, orange, red as in the program -->
+  <g>
+    <path d="M236 150h16v14h-16zM260 138h16v26h-16z" fill="#54c24a"/>
+    <path d="M284 144h16v20h-16zM308 128h16v36h-16z" fill="#a3c93a"/>
+    <path d="M332 120h16v44h-16z" fill="#eab308"/>
+    <path d="M356 112h16v52h-16z" fill="#f59e0b"/>
+    <path d="M380 104h16v60h-16zM404 110h16v54h-16z" fill="#f97316"/>
+    <path d="M428 98h16v66h-16zM452 102h16v62h-16z" fill="#ef4444"/>
+  </g>
+
+  <!-- Process rows -->
+  <g fill="#3a4257">
+    <rect x="44" y="184" width="424" height="12" rx="6"/>
+    <rect x="44" y="212" width="424" height="12" rx="6"/>
+    <rect x="44" y="240" width="424" height="12" rx="6"/>
+    <rect x="44" y="268" width="424" height="12" rx="6"/>
+    <rect x="44" y="296" width="424" height="12" rx="6"/>
+    <rect x="44" y="324" width="424" height="12" rx="6"/>
+  </g>
+  <rect x="44" y="184" width="376" height="12" rx="6" fill="#ef4444"/>
+  <rect x="44" y="212" width="300" height="12" rx="6" fill="#f97316"/>
+  <rect x="44" y="240" width="70" height="12" rx="6" fill="#eab308"/>
+  <rect x="44" y="268" width="52" height="12" rx="6" fill="#a3c93a"/>
+  <rect x="44" y="296" width="36" height="12" rx="6" fill="#54c24a"/>
+  <rect x="44" y="324" width="24" height="12" rx="6" fill="#54c24a"/>
+
+  <!-- Tail -->
+  <path d="M340 474C430 492 486 452 462 400C444 362 400 372 412 338C420 314 446 312 456 296"
+        fill="none" stroke="#12151d" stroke-width="32" stroke-linecap="round"/>
+  <path d="M340 474C430 492 486 452 462 400C444 362 400 372 412 338C420 314 446 312 456 296"
+        fill="none" stroke="#e79aa6" stroke-width="18" stroke-linecap="round"/>
+
+  <!-- Body -->
+  <path d="M256 330C160 330 118 410 116 496H396C394 410 352 330 256 330z"
+        fill="url(#body)" stroke="#12151d" stroke-width="8" stroke-linejoin="round"/>
+
+  <!-- Ears -->
+  <g stroke="#12151d" stroke-width="8">
+    <ellipse cx="164" cy="240" rx="50" ry="54" transform="rotate(-24 164 240)" fill="#8a93a7"/>
+    <ellipse cx="348" cy="240" rx="50" ry="54" transform="rotate(24 348 240)" fill="#8a93a7"/>
+  </g>
+  <ellipse cx="166" cy="244" rx="31" ry="36" transform="rotate(-24 166 244)" fill="#e79aa6"/>
+  <ellipse cx="346" cy="244" rx="31" ry="36" transform="rotate(24 346 244)" fill="#e79aa6"/>
+
+  <!-- Teeth, partly behind the snout -->
+  <path d="M240 440h32v30q0 6-6 6h-20q-6 0-6-6z" fill="#fff6dc" stroke="#12151d" stroke-width="6"/>
+  <path d="M256 446v28" stroke="#12151d" stroke-width="4"/>
+
+  <!-- Head, long and pointed: a rat, not a mouse -->
+  <path d="M256 212C196 212 152 250 154 302C156 350 196 378 212 420C220 444 236 456 256 456C276 456 292 444 300 420C316 378 356 350 358 302C360 250 316 212 256 212z"
+        fill="url(#fur)" stroke="#12151d" stroke-width="8"/>
+  <path d="M256 340C232 340 216 384 222 414C226 436 240 446 256 446C272 446 286 436 290 414C296 384 280 340 256 340z"
+        fill="#c9cfdb"/>
+
+  <!-- Eyes -->
+  <circle cx="208" cy="306" r="21" fill="#12151d"/>
+  <circle cx="304" cy="306" r="21" fill="#12151d"/>
+  <circle cx="215" cy="298" r="7" fill="#fff"/>
+  <circle cx="311" cy="298" r="7" fill="#fff"/>
+
+  <!-- Nose and whiskers -->
+  <path d="M256 424v16" stroke="#12151d" stroke-width="5" stroke-linecap="round"/>
+  <ellipse cx="256" cy="410" rx="19" ry="14" fill="#e0607a" stroke="#12151d" stroke-width="5"/>
+  <ellipse cx="250" cy="405" rx="6" ry="3.500" fill="#f6b3bf"/>
+  <g fill="none" stroke="#e6e9f0" stroke-width="5" stroke-linecap="round">
+    <path d="M212 402Q160 384 112 388M212 414Q160 410 116 426M216 426Q172 436 138 460"/>
+    <path d="M300 402Q352 384 400 388M300 414Q352 410 396 426M296 426Q340 436 374 460"/>
+  </g>
+
+  <!-- Paws -->
+  <g fill="#e79aa6" stroke="#12151d" stroke-width="6">
+    <path d="M168 496v-10a11 11 0 0 1 22 0a11 11 0 0 1 22 0a11 11 0 0 1 22 0v10z"/>
+    <path d="M278 496v-10a11 11 0 0 1 22 0a11 11 0 0 1 22 0a11 11 0 0 1 22 0v10z"/>
+  </g>
+</svg>
+<svg x="560" y="90" xmlns="http://www.w3.org/2000/svg" width="1044" height="340" viewBox="0 0 1044 340">
+<!-- "rattop" in JetBrains Mono ExtraBold as outlines, so no font is needed. render.py
+     replaces the two color names. -->
+<path fill="#e6e9f0" d="M23.8 260V100.5H64.4V131H75.4L62.9 149.5Q62.9 123.7 74.8 110.7Q86.7 97.6 109.6 97.6Q136 97.6 150.7 113.6Q165.3 129.5 165.3 158.5V171.6H118.9V161.4Q118.9 148.4 111.8 141.1Q104.7 133.9 92.8 133.9Q80.3 133.9 73.8 141.1Q67.3 148.4 67.3 161.4V260ZM240.5 262.9Q216.3 262.9 202.3 249.8Q188.2 236.8 188.2 214.5Q188.2 190.4 204.9 177.5Q221.6 164.6 252.9 164.6H285.9V152.7Q285.9 143.4 279.4 137.9Q272.9 132.4 261.9 132.4Q251.9 132.4 245.1 137Q238.4 141.7 236.9 149.8H194.9Q197.5 125.7 215.9 111.7Q234.3 97.6 263.3 97.6Q293.8 97.6 311.6 112.5Q329.4 127.5 329.4 152.7V260H287.4V233.9H280.4L287.7 223.8Q287.7 241.8 274.8 252.4Q261.9 262.9 240.5 262.9ZM256.6 231Q269.5 231 277.7 224.2Q285.9 217.4 285.9 206.4V189.2H253.8Q243.9 189.2 237.8 194.9Q231.7 200.6 231.7 209.8Q231.7 219.6 238.3 225.3Q244.9 231 256.6 231ZM452.4 260Q428 260 414.1 246.1Q400.2 232.2 400.2 207.8V139.7H358.1V100.5H400.2V55.6H443.7V100.5H503.1V139.7H443.7V207.8Q443.7 220.8 456.8 220.8H500.2V260Z"/>
+<path fill="#54c24a" d="M626.4 260Q602 260 588.1 246.1Q574.2 232.2 574.2 207.8V139.7H532.1V100.5H574.2V55.6H617.7V100.5H677.1V139.7H617.7V207.8Q617.7 220.8 630.8 220.8H674.2V260ZM783 262.9Q761.8 262.9 746.2 254.9Q730.5 246.9 722 232.6Q713.4 218.2 713.4 199.1V161.4Q713.4 142.3 722 127.9Q730.5 113.6 746.2 105.6Q761.8 97.6 783 97.6Q804.5 97.6 820 105.6Q835.5 113.6 844 127.9Q852.6 142.3 852.6 161.4V199.1Q852.6 218.2 844 232.6Q835.5 246.9 820 254.9Q804.5 262.9 783 262.9ZM783 225.2Q795.8 225.2 802.4 218.4Q809.1 211.6 809.1 199.1V161.4Q809.1 148.6 802.4 142Q795.8 135.3 783 135.3Q770.5 135.3 763.7 142Q756.9 148.6 756.9 161.4V199.1Q756.9 211.6 763.7 218.4Q770.5 225.2 783 225.2ZM889.1 312.2V100.5H931.2V131H941.3L931.2 141.1Q931.2 120.5 942.5 109.1Q953.8 97.6 973.5 97.6Q997.6 97.6 1012.1 114.6Q1026.6 131.5 1026.6 159.9V200.6Q1026.6 219.4 1020.1 233.5Q1013.5 247.5 1001.7 255.2Q989.8 262.9 973.5 262.9Q953.8 262.9 942.5 251.4Q931.2 240 931.2 219.4L941.3 229.6H931.2L932.6 268.7V312.2ZM957.9 225.2Q970 225.2 976.6 218.4Q983.1 211.6 983.1 199.1V161.4Q983.1 148.6 976.6 142Q970 135.3 957.9 135.3Q946 135.3 939.3 142.1Q932.6 148.9 932.6 161.4V199.1Q932.6 211.6 939.3 218.4Q946 225.2 957.9 225.2Z"/>
+</svg>
+</svg>

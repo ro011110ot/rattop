@@ -58,12 +58,24 @@ jobs:
       - name: Collect the files
         run: |
           mkdir rattop
-          cp "target/$TARGET/release/rattop" README.md LICENSE rattop/
+          cp "target/$TARGET/release/rattop" README.md LICENSE install.sh rattop/
+          cp --parents packaging/linux/rattop.desktop assets/icons/* rattop/
           rattop/rattop --man > rattop/rattop.1
           for shell in bash zsh fish; do
             rattop/rattop --completions "$shell" > "rattop/rattop.$shell"
           done
           tar -czf rattop-x86_64-linux.tar.gz rattop
+      - name: Test the installer
+        run: |
+          shellcheck install.sh
+          mkdir unpacked
+          tar -xzf rattop-x86_64-linux.tar.gz -C unpacked
+          prefix="$RUNNER_TEMP/prefix"
+          unpacked/rattop/install.sh --prefix "$prefix"
+          "$prefix/bin/rattop" --version
+          grep -qxF "Exec=\"$prefix/bin/rattop\"" "$prefix/share/applications/rattop.desktop"
+          unpacked/rattop/install.sh --prefix "$prefix" --uninstall
+          test -z "$(find "$prefix" -type f)"
       # An artifact would lose the executable bit without the archive.
       - uses: actions/upload-artifact@v7
         with:
