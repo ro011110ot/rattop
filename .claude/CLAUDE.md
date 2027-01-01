@@ -30,7 +30,7 @@ older `../rstop` is a read-only reference; never edit it.
 ## Status (2027-01-02)
 - 0.1.2 is released on GitHub and crates.io: logo, icons, `install.sh` with a start menu
   entry. The menu entry is tested on the laptop (KDE). No open work from that release.
-- Not tested yet: a full `makepkg` run since the PKGBUILD installs the icons.
+- The Arch package of 0.1.2 is built and checked with a full `makepkg` run, not installed.
 
 ## Graphics and installer
 - Edit only `assets/src/`, then run `uv run assets/render.py` (needs `resvg`). Never edit
