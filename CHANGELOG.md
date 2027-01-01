@@ -3,6 +3,11 @@
 The versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor
 version (0.x) may change the config file, the keys or the output.
 
+## Unreleased
+
+- `install.sh`: KDE notices at once when the menu entry gets another path. Before, a second
+  installation could leave an entry that did not find the program
+
 ## 0.1.2 (2027-01-01)
 
 - A logo, and icons from 16 to 512 pixels as PNG, SVG and ICO

@@ -123,12 +123,15 @@ case $program in
 esac
 mkdir -p "$data/applications"
 sed -e "s|^Exec=.*|Exec=\"$program\"|" -e "s|^TryExec=.*|TryExec=$program|" \
-  "$here/packaging/linux/rattop.desktop" > "$entry"
-chmod 644 "$entry"
+  "$here/packaging/linux/rattop.desktop" > "$entry.new"
+chmod 644 "$entry.new"
 for size in $sizes; do
   install -Dm644 "$here/assets/icons/rattop-$size.png" "$icons/${size}x$size/apps/rattop.png"
 done
 install -Dm644 "$here/assets/icons/rattop.svg" "$icons/scalable/apps/rattop.svg"
+# Renaming also changes the time of the directory. KDE looks only at that, and would go on
+# using the old path after a change inside the file.
+mv -f "$entry.new" "$entry"
 refresh
 say "Installed the menu entry: $entry"
 
